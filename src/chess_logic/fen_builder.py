@@ -10,7 +10,9 @@ def fen_to_board(fen):
     board = chess.Board(fen)
     return board
 
-
 def is_valid_fen(fen):
-    board = chess.Board(fen)
-    return board.is_valid()
+    try:
+        board = chess.Board(fen)
+        return board.is_valid()
+    except (ValueError, TypeError):
+        return False

@@ -12,3 +12,4 @@ config/calibration.json
 assets/models/*.pt
 assets/models/*.pth
 assets/engines/*.exe
+test.py
