@@ -24,3 +24,9 @@ class ChessEngine:
 
     def get_result(self):
         return self.state.get_result()
+
+    def load_fen(self, fen):
+        return self.state.load_fen(fen)
+
+    def reset_board(self):
+        self.state.reset_board()
