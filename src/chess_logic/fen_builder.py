@@ -1,5 +1,6 @@
 import chess
 
+
 def board_to_fen(board: chess.Board) -> str:
     if not isinstance(board, chess.Board):
         return None

@@ -1,6 +1,7 @@
 import chess
 
-class State_Manager():
+
+class State_Manager:
     def __init__(self):
         self.board=chess.Board()
 

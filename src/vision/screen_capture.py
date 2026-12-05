@@ -1,6 +1,7 @@
+import cv2
 import mss
 import numpy as np
-import cv2
+
 
 class ScreenCapture:
     def __init__(self):

@@ -161,7 +161,7 @@ class TestRealDataset(unittest.TestCase):
             self.assertEqual(dataset.classes, list(CLASS_NAMES), split)
             self.assertGreater(len(dataset), 0, split)
         train_loader, _, _ = build_dataloaders(batch_size=16)
-        images, labels = next(iter(train_loader))
+        images, _labels = next(iter(train_loader))
         self.assertEqual(tuple(images.shape), (16, 3, IMG_SIZE, IMG_SIZE))
         self.assertTrue(torch.isfinite(images).all())
 

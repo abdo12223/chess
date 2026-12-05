@@ -1,5 +1,7 @@
-from .state_manager import State_Manager
 import chess
+
+from .state_manager import State_Manager
+
 
 class ChessEngine:
     def __init__(self):

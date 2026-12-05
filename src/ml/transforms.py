@@ -10,7 +10,7 @@ app runs, so both pipelines live here, in one place:
 Built with ``torchvision.transforms.v2`` (Week 8):
     ToImage -> Resize -> [augmentation, train only] -> ToDtype -> Normalize
 """
-from typing import Optional, Sequence
+from collections.abc import Sequence
 
 import numpy as np
 import torch
@@ -82,7 +82,7 @@ def get_train_transforms(
 
 def preprocess_squares(
     squares_bgr: Sequence[np.ndarray],
-    transform: Optional[v2.Compose] = None,
+    transform: v2.Compose | None = None,
 ) -> torch.Tensor:
     """Turn board squares cut with OpenCV into a batch the model can read.
 

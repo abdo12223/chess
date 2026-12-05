@@ -1,6 +1,7 @@
 import cv2
 import numpy as np
 
+
 class ChangeDetector:
     def __init__(self, threshold=25, min_changed_pixels=300):
         self.threshold = threshold

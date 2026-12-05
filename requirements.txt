@@ -1,7 +1,16 @@
-torch
-torchvision
-opencv-python
-numpy
-mss
-python-chess
-Pillow
+# Runtime / application dependencies.
+# The desktop UI uses Qt 6 through PySide6.
+PySide6>=6.8,<7
+
+# Screen capture and image handling
+numpy>=2.0,<3
+opencv-python>=4.10,<6
+mss>=10,<11
+Pillow>=11,<14
+
+# Chess logic and UCI engine communication
+python-chess>=1.11,<2
+
+# Piece-classifier inference
+torch>=2.9,<3
+torchvision>=0.24,<1

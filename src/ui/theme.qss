@@ -1,0 +1,148 @@
+QWidget {
+    color: #e6e9ef;
+    font-family: "Segoe UI", "Inter", "Noto Sans", sans-serif;
+    font-size: 12px;
+}
+
+QWidget#controlPanel {
+    background-color: #171a21;
+}
+
+QLabel#title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #f5f7fb;
+}
+
+QLabel#status {
+    font-weight: 600;
+    color: #cfd6e2;
+}
+
+QLabel#muted {
+    color: #8b95a5;
+}
+
+QLabel#moveName {
+    font-weight: 700;
+    font-size: 13px;
+    color: #f5f7fb;
+}
+
+QLabel#moveScore {
+    font-weight: 600;
+    color: #9ec5ff;
+}
+
+QGroupBox {
+    border: 1px solid #2a303a;
+    border-radius: 6px;
+    margin-top: 10px;
+    padding-top: 10px;
+    font-weight: 600;
+    color: #aab4c3;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 8px;
+    padding: 0 4px;
+}
+
+QPushButton {
+    background-color: #252b35;
+    border: 1px solid #343c49;
+    border-radius: 6px;
+    padding: 6px 10px;
+    color: #e6e9ef;
+}
+
+QPushButton:hover {
+    background-color: #2e3642;
+}
+
+QPushButton:pressed {
+    background-color: #20252d;
+}
+
+QPushButton:disabled {
+    color: #5f6876;
+    background-color: #1c2028;
+}
+
+QPushButton#primary {
+    background-color: #2f7d5b;
+    border-color: #3a9b70;
+    font-weight: 600;
+}
+
+QPushButton#primary:hover {
+    background-color: #36906a;
+}
+
+QPushButton#danger {
+    background-color: #8a3b3b;
+    border-color: #a84a4a;
+    font-weight: 600;
+}
+
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
+    background-color: #0f1117;
+    border: 1px solid #333a46;
+    border-radius: 5px;
+    padding: 4px 6px;
+    selection-background-color: #2f7d5b;
+}
+
+QLineEdit:focus, QComboBox:focus {
+    border-color: #4f8f74;
+}
+
+QComboBox QAbstractItemView {
+    background-color: #171a21;
+    border: 1px solid #333a46;
+    selection-background-color: #2f7d5b;
+}
+
+QCheckBox {
+    spacing: 6px;
+    color: #cfd6e2;
+}
+
+QSlider::groove:horizontal {
+    height: 4px;
+    background: #2a303a;
+    border-radius: 2px;
+}
+
+QSlider::handle:horizontal {
+    background: #6ea8fe;
+    width: 12px;
+    margin: -4px 0;
+    border-radius: 6px;
+}
+
+QProgressBar {
+    background-color: #0f1117;
+    border: none;
+    border-radius: 3px;
+    max-height: 6px;
+}
+
+QProgressBar::chunk {
+    background-color: #2f7d5b;
+    border-radius: 3px;
+}
+
+QFrame#moveRow {
+    background-color: #1d222b;
+    border: 1px solid #2a303a;
+    border-radius: 5px;
+}
+
+QToolTip {
+    background-color: #0f1117;
+    color: #e6e9ef;
+    border: 1px solid #333a46;
+    padding: 4px;
+}

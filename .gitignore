@@ -9,7 +9,13 @@ env/
 .idea/
 *.log
 config/calibration.json
+config/app_settings.json
+logs/
+.pytest_cache/
+.ruff_cache/
 assets/models/*.pt
 assets/models/*.pth
+assets/models/*.onnx
 assets/engines/*.exe
+assets/engines/stockfish*
 test.py

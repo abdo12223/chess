@@ -1,0 +1,9 @@
+-r requirements.txt
+
+# Tests
+pytest>=8.3,<9
+pytest-qt>=4.4,<5
+
+# Packaging and code quality
+pyinstaller>=6.11,<7
+ruff>=0.8,<1

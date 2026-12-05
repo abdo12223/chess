@@ -1,0 +1,19 @@
+# Training, evaluation and notebook dependencies.
+# Install this file in addition to requirements.txt when you need the full app.
+torch>=2.9,<3
+torchvision>=0.24,<1
+numpy>=2.0,<3
+Pillow>=11,<14
+
+# Data analysis and plots
+matplotlib>=3.9,<4
+pandas>=2.2,<3
+seaborn>=0.13,<1
+
+# Metrics and training utilities
+scikit-learn>=1.5,<2
+tqdm>=4.66,<5
+
+# Notebooks
+jupyterlab>=4.2,<5
+ipykernel>=6.29,<7
