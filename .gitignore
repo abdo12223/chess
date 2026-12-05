@@ -13,3 +13,4 @@ assets/models/*.pt
 assets/models/*.pth
 assets/engines/*.exe
 test.py
+/assets/engines/stockfish.exe
