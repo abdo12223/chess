@@ -1,20 +1,17 @@
-
 import chess
 
-
-def board_to_fen(board):
+def board_to_fen(board: chess.Board) -> str:
     if not isinstance(board, chess.Board):
         return None
-
     return board.fen()
 
 
-def fen_to_board(fen):
+def fen_to_board(fen: str) -> chess.Board:
     board = chess.Board(fen)
     return board
 
 
-def is_valid_fen(fen):
+def is_valid_fen(fen: str) -> bool:
     try:
         board = chess.Board(fen)
         return board.is_valid()
@@ -22,9 +19,7 @@ def is_valid_fen(fen):
         return False
 
 
-def get_board_from_fen(fen):
+def get_board_from_fen(fen: str):
     if is_valid_fen(fen):
         return fen_to_board(fen)
-
     return None
-not isinstance

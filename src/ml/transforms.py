@@ -101,7 +101,7 @@ def preprocess_squares(
         raise ValueError("preprocess_squares needs at least one square")
     if transform is None:
         transform = get_eval_transforms()
-
+    
     tensors = []
     for square in squares_bgr:
         square = np.asarray(square)
