@@ -19,3 +19,4 @@ assets/models/*.onnx
 assets/engines/*.exe
 assets/engines/stockfish*
 test.py
+/assets/engines/stockfish.exe
