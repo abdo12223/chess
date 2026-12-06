@@ -1,241 +1,325 @@
 # Chess Assistant
 
-A desktop chess assistant for Windows and Linux. It watches a chess board on
-screen, turns the position into FEN, asks Stockfish for the three best moves,
-and draws them on a transparent overlay that clicks through to the chess site.
+Chess Assistant is a desktop application designed to analyze an on-screen chessboard and display move suggestions through a transparent overlay.
 
-The player still makes every move manually. The application only suggests
-moves; it does not interact with the chess website or play on the user's behalf.
+The project combines computer vision, machine learning, chess logic, and a desktop interface. Its intended workflow captures a chessboard, processes its 64 squares, reconstructs the chess position, and sends it to Stockfish for analysis.
 
-## Current status
+Stockfish can return up to three candidate moves, which are displayed visually on the board.
 
-The application shell and the full capture-to-overlay pipeline are working:
-
-- Qt 6 control panel and transparent, click-through overlay
-- drag-to-calibrate board selection with a live 8x8 grid
-- periodic screen capture with change detection and a confirmation delay
-- 64-square board splitter and a pluggable piece predictor
-- FEN construction with orientation, side to move, castling and en passant
-- Stockfish integration with `MultiPV=3` (top three candidate moves)
-- mock capture, mock predictor and mock engine for development without assets
-- unit and UI tests
-
-Two pieces are intentionally still placeholders:
-
-| Piece | Status |
-|---|---|
-| Piece classifier | `MockPiecePredictor` returns the starting position. A trained checkpoint and its architecture are not in the repository yet. |
-| Stockfish | Auto-detected from `assets/engines/` or `PATH`; if missing, the app uses a legal-move mock engine. |
-
-Real screen capture works on Windows and Linux X11/XWayland. Native Wayland
-does not allow the `mss` capture backend to read the screen, so the app falls
-back to demo mode there. See [Wayland](#wayland) below.
+> Chess Assistant is designed as an analysis and visualization tool. It does not click, type, or make moves on chess websites. All moves are made manually by the player. Always follow the fair-play rules of the platform you use.
 
 ## Features
 
-- **Calibration** – drag a square around the board, press `Enter`, and the
-  rectangle is stored in both Qt logical and capture (physical) pixels. `F`
-  flips the board orientation, arrow keys nudge the selection, and `Esc`
-  cancels.
-- **Live analysis** – the board is checked every 2 seconds. A change triggers
-  a second capture after a short delay; only a stable position is analysed.
-- **Top three moves** – Stockfish runs with `MultiPV=3`, so the panel and the
-  overlay show the three best first moves, not three moves of one line.
-- **Overlay** – highlights the from/to squares, draws an arrow, and adds a
-  rank badge for each suggestion. The window is frameless, always on top and
-  transparent to mouse input.
-- **Mock mode** – `--mock` uses a synthetic board, the mock predictor and the
-  mock engine. This is useful for UI work and for Wayland sessions.
+- Chessboard screen capture and calibration.
+- Board change detection.
+- A modular pipeline for processing all 64 squares.
+- A 13-class chess-piece classification dataset.
+- Stockfish integration for move analysis.
+- Visualization of candidate moves through an overlay.
+- A desktop control panel.
+- Background processing to keep the interface responsive.
+- Demo mode for testing the interface without a trained model or real engine.
 
-## Requirements
+**Current implementation note:** The application currently uses a mock piece predictor. The real trained classification model has not yet been integrated into the application.
 
-- Python 3.11 or newer (the project is tested with Python 3.14)
-- Windows 10/11, or Linux with X11/XWayland
-- A chess board that is fully visible and axis-aligned on screen
+## Installation
 
-Python dependencies are split by purpose:
-
-| File | Use |
-|---|---|
-| `requirements.txt` | Application runtime and packaging |
-| `requirements-train.txt` | Dataset work, training and notebooks |
-| `requirements-dev.txt` | Runtime plus tests, linting and PyInstaller |
-
-## Setup
-
-### Windows
-
-```powershell
-git clone https://github.com/abdo12223/chess.git
-cd chess
-
-py -3 -m venv .venv
-.venv\Scripts\Activate.ps1
-
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
-
-### Linux
+### 1. Clone the Repository
 
 ```bash
 git clone https://github.com/abdo12223/chess.git
 cd chess
+```
 
+### 2. Create a Virtual Environment
+
+**Windows**
+
+Open PowerShell inside the project directory:
+
+```powershell
+py -3 -m venv .venv
+.venv\Scripts\Activate.ps1
+```
+
+If PowerShell blocks script execution, activate the environment from Command Prompt:
+
+```cmd
+.venv\Scripts\activate.bat
+```
+
+**Linux**
+
+```bash
 python3 -m venv .venv
 source .venv/bin/activate
+```
 
+### 3. Install Dependencies
+
+Run the following commands after activating the virtual environment:
+
+```bash
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-On a minimal Linux desktop you may also need the usual Qt/X11 runtime
-libraries provided by your distribution (for example `libxcb` packages). The
-PySide6 wheel bundles Qt itself, but not the system X11 libraries.
+On Linux, additional system libraries may be required for Qt and screen capture.
 
-### Stockfish
+An X11 or XWayland session is recommended for more reliable screen capture and overlay behavior.
 
-Stockfish is a separate executable and is not installed by `pip`.
+## Stockfish Setup
 
-1. Download a Stockfish build for your platform.
-2. Put the binary in `assets/engines/` (for example
-   `assets/engines/stockfish.exe` on Windows or
-   `assets/engines/stockfish-ubuntu-x86-64-avx2` on Linux), **or** install it
-   on `PATH`.
+Stockfish is an external chess engine and is not included in the repository.
 
-The app looks for `stockfish`, `stockfish.exe`, any executable whose name
-starts with `stockfish` in `assets/engines/`, and finally `stockfish` on
-`PATH`. You can also set an explicit path in `config/app_settings.json`:
+1. Download a suitable build from [stockfishchess.org](https://stockfishchess.org/download/).
+2. Place the executable inside `assets/engines/`.
 
-```json
-{
-  "engine_path": "/absolute/path/to/stockfish"
-}
-```
+Example filenames:
 
-On Linux, make sure the downloaded binary is executable:
+| Operating System | Executable |
+|---|---|
+| Windows | `stockfish.exe` |
+| Linux | `stockfish-ubuntu-x86-64-avx2` |
+
+On Linux, make the executable runnable:
 
 ```bash
 chmod +x assets/engines/stockfish-*
 ```
 
-### Piece model
+The application is intended to use a Stockfish executable from the `assets/engines/` directory or from the system `PATH`.
 
-There is no checkpoint in `assets/models/` yet, so the running application
-uses `MockPiecePredictor`. The inference wrapper in
-`src/ml/predictor.py` (`TorchPiecePredictor`) is ready for a model that accepts
-a `(N, 3, 64, 64)` batch and returns class logits in the order defined by
-`src/ml/labels.py`. A checkpoint loader and the matching architecture will be
-added when training produces a checkpoint.
+## Running the Application
 
-## Running
+Activate the virtual environment before starting the application.
 
-```bash
-# Windows
-.venv\Scripts\python main.py
+**Windows**
 
-# Linux
-.venv/bin/python main.py
+```powershell
+.venv\Scripts\Activate.ps1
+python main.py
 ```
 
-Force demo mode at any time:
+**Linux**
 
 ```bash
-.venv/bin/python main.py --mock
+source .venv/bin/activate
+python main.py
 ```
 
-### First run
+For Linux systems running Wayland, you can try launching the application through XWayland:
 
-1. Start the app. The control panel appears near the top-right of the primary
-   screen.
-2. Press **Calibrate board** (or `Ctrl+R`) and drag a square around the chess
-   board. Press `Enter` to confirm. If the board is flipped, press `F` before
-   confirming.
-3. Set **Side to move** and **Board view**. The board view must match the
-   orientation used during calibration.
-4. Press **Start** (or `Ctrl+Space`). The overlay appears over the board and
-   the panel shows the detected FEN and the top three moves.
-5. Use **Analyse now** to force an immediate capture, for example after a move
-   that the change detector missed.
+```bash
+QT_QPA_PLATFORM=xcb python main.py
+```
 
-The panel remembers calibration and settings in `config/calibration.json` and
-`config/app_settings.json`. Both files are local and gitignored.
+### Demo Mode
 
-### Overlay controls
+To launch the interface without a real board capture, trained classifier, or Stockfish engine:
 
-| Control | Effect |
+```bash
+python main.py --mock
+```
+
+Demo mode uses synthetic capture and mock predictions. It is intended for testing the interface and application workflow, not for real chess analysis.
+
+## Usage
+
+1. Launch the application.
+2. Select **Calibrate board** or press `Ctrl + R`.
+3. Drag a selection around the entire chessboard.
+4. Adjust the board orientation if necessary.
+5. Press `Enter` to confirm the calibration or `Esc` to cancel.
+6. Set the side to move in the control panel.
+7. Select **Start** or press `Ctrl + Space` to begin monitoring.
+
+The control panel provides access to the application's analysis and monitoring controls.
+
+When the real classifier is integrated, the processing pipeline will identify the pieces, reconstruct the board position, and prepare it for engine analysis.
+
+### Keyboard Shortcuts
+
+| Shortcut | Action |
 |---|---|
-| Opacity slider | Changes the overlay fill and border opacity |
-| Show all 3 moves | Toggles between all three suggestions and only the best one |
-| Always on top | Keeps the control panel above other windows |
-| Demo mode | Uses the synthetic board instead of screen capture |
+| `Ctrl + R` | Open board calibration |
+| `Ctrl + Space` | Start or stop monitoring |
+| `Enter` | Confirm calibration |
+| `Esc` | Cancel calibration |
+| `F` | Flip board orientation |
+| Arrow keys | Adjust selection by 1 pixel |
+| `Shift` + Arrow keys | Adjust selection by 10 pixels |
 
-## Wayland
+## System Architecture
 
-Native Wayland sessions restrict screen capture. In that case:
+The application is organized into separate components, each responsible for a specific part of the workflow.
 
-- the app detects Wayland and switches to demo mode automatically;
-- `mss` would otherwise return an all-black frame.
-
-To use real capture on a Wayland desktop, run the app through XWayland:
-
-```bash
-QT_QPA_PLATFORM=xcb .venv/bin/python main.py
-```
-
-This works for XWayland windows. Native Wayland windows still need a portal or
-PipeWire-based capture backend, which is not implemented in this version.
-Always-on-top and click-through behaviour also depends on the compositor; use
-X11/XWayland when you need reliable overlay behaviour.
-
-## Project layout
+### Processing Pipeline
 
 ```text
-.
+Screen Capture
+      |
+      v
+Change Detection
+      |
+      v
+Board Extraction
+      |
+      v
+Split into 64 Squares
+      |
+      v
+Piece Classification
+      |
+      v
+Board Reconstruction
+      |
+      v
+FEN Generation and Validation
+      |
+      v
+Stockfish Analysis
+      |
+      v
+Move Visualization
+```
+
+This represents the intended processing pipeline. The real piece-classification stage is not yet integrated into the application and currently uses a mock predictor.
+
+### Main Components
+
+| Component | Directory | Responsibility |
+|---|---|---|
+| Vision | `src/vision/` | Screen capture and image processing |
+| Machine Learning | `src/ml/` | Image preprocessing and piece prediction |
+| Chess Logic | `src/chess_logic/` | Chess position handling and engine integration |
+| Core | `src/core/` | Application coordination |
+| User Interface | `src/ui/` | Control panel, calibration, and overlay |
+
+Background processing is handled separately from the graphical interface to help keep the application responsive.
+
+For more information, see [Architecture Documentation](docs/ARCHITECTURE.md).
+
+## Project Structure
+
+```text
+chess/
 ├── assets/
-│   ├── engines/       # Stockfish binary (local, not committed)
-│   └── models/        # Trained checkpoint (local, not committed)
-├── config/            # Settings, calibration and logging paths
-├── docs/              # Architecture notes
+│   └── engines/
+├── config/
+├── data/
+├── docs/
+├── Notebook/
 ├── src/
-│   ├── chess_logic/   # Board/FEN construction and Stockfish integration
-│   ├── core/          # Pipeline, worker, controller and shared types
-│   ├── ml/            # Model labels, transforms and predictor wrappers
-│   ├── ui/            # Qt control panel, calibrator and overlay
-│   ├── utils/         # Logging and platform backends
-│   └── vision/        # Capture geometry, splitting and change detection
-├── tests/             # Unit and UI tests
-├── training/          # Dataset, training and evaluation scripts
-├── main.py            # Application entry point
-└── requirements*.txt
+│   ├── vision/
+│   ├── ml/
+│   ├── chess_logic/
+│   ├── core/
+│   └── ui/
+├── tests/
+├── training/
+└── main.py
 ```
 
-More detail is available in [the architecture notes](docs/ARCHITECTURE.md).
+### Directory Overview
 
-## Tests and lint
+| Directory | Description |
+|---|---|
+| `assets/engines/` | External chess engine executable |
+| `config/` | Application settings |
+| `data/` | Dataset and image data |
+| `docs/` | Project and architecture documentation |
+| `Notebook/` | Data analysis and experimentation notebooks |
+| `src/vision/` | Screen capture and image processing |
+| `src/ml/` | Machine learning components |
+| `src/chess_logic/` | Chess position and engine logic |
+| `src/core/` | Application coordination |
+| `src/ui/` | Graphical interface and overlay |
+| `tests/` | Automated tests |
+| `training/` | Dataset and model development components |
+| `main.py` | Application entry point |
 
-Tests run without a display by using Qt's `offscreen` platform:
+## Dataset
 
-```bash
-.venv/bin/pytest
-.venv/bin/ruff check config src tests main.py
-```
+The project includes a dataset of 7,173 labeled chess-square images.
 
-## Known limitations
+Each image represents an individual square from a chessboard and is resized to 64 × 64 pixels.
 
-- The side to move is set manually. There is no move-history or turn inference
-  yet.
-- Castling rights are inferred from the king and rook home squares. En
-  passant is not detected from a screenshot.
-- The board must be fully visible, axis-aligned and not covered by another
-  window.
-- The overlay is excluded from capture on Windows 10 2004+; on Linux it is
-  hidden for the duration of each capture, which can cause a brief flicker.
-- The real piece classifier and real Stockfish analysis are blocked until a
-  checkpoint and an engine binary are provided.
-- Native Wayland capture is not supported.
+The dataset contains 13 classes:
 
-## License
+- Six white chess pieces.
+- Six black chess pieces.
+- One empty-square class.
 
-A license has not been added yet. Until one is chosen and included in the
-repository, the project should be treated as all rights reserved.
+### Dataset Splits
+
+| Split | Number of Images |
+|---|---:|
+| Training | 5,154 |
+| Validation | 1,001 |
+| Testing | 1,018 |
+| **Total** | **7,173** |
+
+The dataset is used for developing and evaluating the piece-classification component.
+
+Data exploration and experimentation notebooks are available in the `Notebook/` directory.
+
+**Note:** The dataset is available, but the trained classifier has not yet been integrated into the desktop application.
+
+## Platform Support
+
+Screen capture and overlay behavior depend on the operating system and desktop environment.
+
+| Platform | Screen Capture | Overlay |
+|---|---|---|
+| Windows 10 / 11 | Supported | Native click-through |
+| Linux (X11) | Supported | Platform-dependent behavior |
+| Linux (XWayland) | Supported | Depends on compositor |
+| Linux (Native Wayland) | Limited | Limited |
+
+For Linux users, X11 or XWayland is recommended.
+
+## Project Status
+
+The project focuses on building a modular chess-analysis desktop application.
+
+The current implementation includes the desktop interface, board calibration workflow, screen-capture components, and chess-engine integration.
+
+The real piece-classification model is still under development and has not yet been integrated into the application. A mock predictor is currently used in its place.
+
+### Planned Work
+
+- Finalize the piece-classification model architecture.
+- Complete model training and evaluation.
+- Integrate the trained model into the application.
+- Improve board reconstruction and position validation.
+- Improve side-to-move detection.
+- Improve multi-monitor and Wayland compatibility.
+- Package the application for Windows and Linux.
+
+### Known Limitations
+
+- Real piece recognition is not yet integrated.
+- The side to move must be configured manually.
+- Castling rights cannot be reliably determined from a single screenshot because they depend on previous moves.
+- En passant availability also depends on the previous move and cannot be determined from a single screenshot.
+- Accurate board processing requires the entire chessboard to be visible and correctly calibrated.
+- Screen capture and overlay behavior may vary across desktop environments.
+
+## Disclaimer
+
+This project is intended for educational purposes and experimentation with computer vision, machine learning, desktop application development, and chess-engine integration.
+
+Using external engine assistance may violate the fair-play rules of some online chess platforms. Users are responsible for checking and following the rules of the platforms they use.
+
+## Acknowledgements
+
+This project uses the following open-source technologies:
+
+- [PyTorch](https://pytorch.org/)
+- [torchvision](https://pytorch.org/vision/)
+- [OpenCV](https://opencv.org/)
+- [PySide6](https://doc.qt.io/qtforpython-6/)
+- [python-chess](https://python-chess.readthedocs.io/)
+- [Stockfish](https://stockfishchess.org/)
+- [MSS](https://python-mss.readthedocs.io/)
