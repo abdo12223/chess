@@ -14,6 +14,8 @@ from PIL import Image
 
 from src.ml.labels import CLASS_NAMES, NUM_CLASSES
 from src.ml.transforms import (
+    IMAGENET_MEAN,
+    IMAGENET_STD,
     IMG_SIZE,
     denormalize,
     get_eval_transforms,
@@ -150,6 +152,33 @@ class TestDataLoaders(unittest.TestCase):
         train_loader, _, _ = build_dataloaders(self.root, batch_size=4, train_sampler=sampler)
         labels = torch.cat([batch_labels for _, batch_labels in train_loader])
         self.assertEqual(labels.tolist(), sorted(labels.tolist()))  # sequential = folder order
+
+    def test_custom_size_stats_and_max_shift_propagate(self):
+        datasets_map = build_datasets(
+            self.root,
+            img_size=128,
+            mean=IMAGENET_MEAN,
+            std=IMAGENET_STD,
+            max_shift=8,
+        )
+        sample_path, _ = datasets_map["val"].samples[0]
+        with Image.open(sample_path) as img:
+            expected_eval = get_eval_transforms(
+                128, IMAGENET_MEAN, IMAGENET_STD
+            )(img.convert("RGB"))
+
+        val_tensor, _ = datasets_map["val"][0]
+        test_tensor, _ = datasets_map["test"][0]
+        self.assertTrue(torch.allclose(val_tensor, expected_eval, atol=1e-6))
+        self.assertTrue(torch.allclose(test_tensor, expected_eval, atol=1e-6))
+
+        train_tf = datasets_map["train"].transform
+        crop_step = next(t for t in train_tf.transforms if hasattr(t, "padding"))
+        norm_step = next(t for t in train_tf.transforms if hasattr(t, "mean"))
+        self.assertEqual(crop_step.size, (128, 128))
+        self.assertEqual(tuple(crop_step.padding), (8, 8, 8, 8))
+        self.assertEqual(tuple(norm_step.mean), IMAGENET_MEAN)
+        self.assertEqual(tuple(norm_step.std), IMAGENET_STD)
 
 
 @unittest.skipUnless((DATA_DIR / "train").is_dir(), "the real dataset is not in data/")
