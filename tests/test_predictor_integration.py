@@ -162,7 +162,7 @@ class TestControllerModelResolution(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 factory()
 
-    def test_mock_capture_setting_does_not_replace_a_real_predictor(self):
+    def test_mock_capture_pairs_with_mock_predictor(self):
         checkpoint = PROJECT_ROOT / "models" / "best_cnn.pt"
         if not checkpoint.is_file():
             self.skipTest("the project checkpoint is not present")
@@ -170,10 +170,7 @@ class TestControllerModelResolution(unittest.TestCase):
             AppSettings(model_path=str(checkpoint), use_mock_capture=True),
             force_mock=False,
         )
-        with self.assertLogs("src.ml.predictor", level="WARNING"):
-            predictor = factory()
-        self.assertIsInstance(predictor, TorchPiecePredictor)
-        self.assertEqual(predictor.checkpoint_path, checkpoint)
+        self.assertIsInstance(factory(), MockPiecePredictor)
 
 
 if __name__ == "__main__":

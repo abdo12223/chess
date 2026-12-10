@@ -61,7 +61,7 @@ def make_predictor_factory(
     assets_dir: Path | None = None,
 ) -> Callable[[], object]:
     """Choose the configured checkpoint; mock only when forced or absent."""
-    if force_mock:
+    if force_mock or settings.use_mock_capture:
         return MockPiecePredictor
     path = resolve_model_checkpoint(
         settings,
@@ -262,7 +262,9 @@ class AppController(QObject):
 
         worker = AnalysisWorker(
             capture_factory,
-            make_predictor_factory(self._settings, force_mock=self._force_mock),
+            make_predictor_factory(
+                self._settings, force_mock=self._effective_mock()
+            ),
             engine_factory,
             self._settings,
             self._geometry,
@@ -368,8 +370,8 @@ class AppController(QObject):
         return MockEngine, "Engine: mock (Stockfish not found)"
 
     def _model_label(self) -> str:
-        if self._force_mock:
-            return "Model: mock (forced)"
+        if self._effective_mock():
+            return "Model: mock (demo mode)"
         path = resolve_model_checkpoint(self._settings)
         if path is None:
             return "Model: mock (no checkpoint)"
