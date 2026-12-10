@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
+from pathlib import Path
 
 import chess
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
@@ -10,10 +12,11 @@ from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from config.store import AppSettings, BoardCalibration, ConfigStore
+from config.settings import ASSETS_DIR, PROJECT_ROOT
 from src.chess_logic.stockfish_engine import StockfishEngine, find_engine_path
 from src.core.types import AnalysisContext, AnalysisResult, BoardObservation
 from src.core.worker import AnalysisWorker, MockEngine
-from src.ml.predictor import MockPiecePredictor
+from src.ml.predictor import MockPiecePredictor, TorchPiecePredictor
 from src.ui.calibrator import CalibrationWindow
 from src.ui.control_panel import ControlPanel
 from src.ui.overlay import OverlayWindow
@@ -22,6 +25,52 @@ from src.utils.platform.capture import MockCapture
 from src.vision.geometry import BoardGeometry
 
 logger = logging.getLogger(__name__)
+
+
+def resolve_model_checkpoint(
+    settings: AppSettings,
+    *,
+    project_root: Path | None = None,
+    assets_dir: Path | None = None,
+) -> Path | None:
+    """Resolve an explicit model path or the supported default checkpoints.
+
+    Relative explicit paths are rooted at the project directory. An explicitly
+    configured missing path is returned as-is so worker startup reports the
+    configuration error instead of silently selecting a mock model.
+    """
+    project_root = Path(project_root or PROJECT_ROOT)
+    assets_dir = Path(assets_dir or ASSETS_DIR)
+    configured = settings.model_path.strip()
+    if configured:
+        path = Path(configured).expanduser()
+        return path if path.is_absolute() else project_root / path
+
+    candidates = (
+        assets_dir / "models" / "best_cnn.pt",
+        project_root / "models" / "best_cnn.pt",
+    )
+    return next((path for path in candidates if path.is_file()), None)
+
+
+def make_predictor_factory(
+    settings: AppSettings,
+    *,
+    force_mock: bool,
+    project_root: Path | None = None,
+    assets_dir: Path | None = None,
+) -> Callable[[], object]:
+    """Choose the configured checkpoint; mock only when forced or absent."""
+    if force_mock or settings.use_mock_capture:
+        return MockPiecePredictor
+    path = resolve_model_checkpoint(
+        settings,
+        project_root=project_root,
+        assets_dir=assets_dir,
+    )
+    if path is None:
+        return MockPiecePredictor
+    return lambda: TorchPiecePredictor.from_checkpoint(path)
 
 
 class AppController(QObject):
@@ -213,7 +262,9 @@ class AppController(QObject):
 
         worker = AnalysisWorker(
             capture_factory,
-            lambda: MockPiecePredictor(),
+            make_predictor_factory(
+                self._settings, force_mock=self._effective_mock()
+            ),
             engine_factory,
             self._settings,
             self._geometry,
@@ -319,7 +370,14 @@ class AppController(QObject):
         return MockEngine, "Engine: mock (Stockfish not found)"
 
     def _model_label(self) -> str:
-        return "Model: mock (no checkpoint)"
+        if self._effective_mock():
+            return "Model: mock (demo mode)"
+        path = resolve_model_checkpoint(self._settings)
+        if path is None:
+            return "Model: mock (no checkpoint)"
+        if not path.is_file():
+            return f"Model: checkpoint missing ({path})"
+        return f"Model: ResNet-18 ({path.name})"
 
     def _engine_label(self) -> str:
         if self._force_mock:
