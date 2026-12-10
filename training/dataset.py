@@ -8,6 +8,7 @@ Expected folders (the label of an image is the name of its folder):
 
 Quick check from the project root:  python -m training.dataset
 """
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Dict, Optional, Tuple, Union
 
@@ -15,7 +16,13 @@ from torch.utils.data import DataLoader, Sampler
 from torchvision import datasets
 
 from src.ml.labels import CLASS_NAMES
-from src.ml.transforms import IMG_SIZE, get_eval_transforms, get_train_transforms
+from src.ml.transforms import (
+    DATASET_MEAN,
+    DATASET_STD,
+    IMG_SIZE,
+    get_eval_transforms,
+    get_train_transforms,
+)
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 SPLITS = ("train", "val", "test")
@@ -24,13 +31,18 @@ SPLITS = ("train", "val", "test")
 def build_datasets(
     data_dir: Union[str, Path] = DATA_DIR,
     img_size: int = IMG_SIZE,
+    mean: Sequence[float] = DATASET_MEAN,
+    std: Sequence[float] = DATASET_STD,
+    max_shift: int = 4,
 ) -> Dict[str, datasets.ImageFolder]:
     """One ``ImageFolder`` per split: augmentation for train, fixed preprocessing for val and test."""
     data_dir = Path(data_dir)
     transforms = {
-        "train": get_train_transforms(img_size),
-        "val": get_eval_transforms(img_size),
-        "test": get_eval_transforms(img_size),
+        "train": get_train_transforms(
+            img_size=img_size, mean=mean, std=std, max_shift=max_shift
+        ),
+        "val": get_eval_transforms(img_size=img_size, mean=mean, std=std),
+        "test": get_eval_transforms(img_size=img_size, mean=mean, std=std),
     }
     image_datasets = {
         split: datasets.ImageFolder(data_dir / split, transform=transforms[split])
@@ -47,15 +59,24 @@ def build_dataloaders(
     num_workers: int = 0,
     train_sampler: Optional[Sampler] = None,
     img_size: int = IMG_SIZE,
+    mean: Sequence[float] = DATASET_MEAN,
+    std: Sequence[float] = DATASET_STD,
+    max_shift: int = 4,
 ) -> Tuple[DataLoader, DataLoader, DataLoader]:
     """Build the train, validation and test DataLoaders.
 
-    * train: shuffled and augmented. Pass ``train_sampler`` (for example a
+    - train: shuffled and augmented. Pass ``train_sampler`` (for example a
       ``WeightedRandomSampler``) to replace the shuffling.
-    * val / test: not shuffled, no augmentation, larger batches (no gradients are stored).
-    * num_workers=0 on purpose: more workers can cause problems on Windows.
+    - val / test: not shuffled, no augmentation, larger batches (no gradients are stored).
+    - num_workers=0 on purpose: more workers can cause problems on Windows.
     """
-    image_datasets = build_datasets(data_dir, img_size)
+    image_datasets = build_datasets(
+        data_dir=data_dir,
+        img_size=img_size,
+        mean=mean,
+        std=std,
+        max_shift=max_shift,
+    )
     train_loader = DataLoader(
         image_datasets["train"],
         batch_size=batch_size,
