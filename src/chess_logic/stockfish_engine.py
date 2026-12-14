@@ -16,30 +16,38 @@ from src.core.types import MoveSuggestion
 logger = logging.getLogger(__name__)
 
 
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
+def _is_engine_file(path: Path) -> bool:
+    """Check that a path is a usable engine binary for this platform."""
+    if not path.is_file():
+        return False
+    if _is_windows():
+        # Avoid picking the Linux/macOS binary from a mixed download folder.
+        return path.suffix.lower() == ".exe"
+    return path.suffix.lower() != ".exe" and os.access(path, os.X_OK)
+
+
 def find_engine_path(explicit: str | Path | None = None) -> Path | None:
     if explicit:
         path = Path(explicit)
-        if path.is_file() and (os.name == "nt" or os.access(path, os.X_OK)):
-            return path
-        return None
+        return path if _is_engine_file(path) else None
 
     names = (
         ("stockfish.exe", "stockfish")
-        if os.name == "nt"
+        if _is_windows()
         else ("stockfish", "stockfish.exe")
     )
     for name in names:
         candidate = ENGINE_DIR / name
-        if not candidate.is_file():
-            continue
-        if os.name == "nt" or os.access(candidate, os.X_OK):
+        if _is_engine_file(candidate):
             return candidate
 
     # Release archives use names such as stockfish-ubuntu-x86-64-avx2.
     for candidate in sorted(ENGINE_DIR.glob("stockfish*")):
-        if not candidate.is_file():
-            continue
-        if os.name == "nt" or os.access(candidate, os.X_OK):
+        if _is_engine_file(candidate):
             return candidate
 
     found = shutil.which("stockfish")
@@ -66,9 +74,7 @@ class StockfishEngine:
 
     @property
     def available(self) -> bool:
-        if self.engine_path is None or not self.engine_path.is_file():
-            return False
-        return os.name == "nt" or os.access(self.engine_path, os.X_OK)
+        return self.engine_path is not None and _is_engine_file(self.engine_path)
 
     def start(self) -> None:
         if not self.available:

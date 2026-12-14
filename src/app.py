@@ -51,10 +51,9 @@ def _prefer_xwayland() -> None:
         return
     if os.environ.get("QT_QPA_PLATFORM"):
         return
-    wayland = (
-        os.environ.get("XDG_SESSION_TYPE", "").lower().startswith("wayland")
-        or bool(os.environ.get("WAYLAND_DISPLAY"))
-    )
+    wayland = os.environ.get("XDG_SESSION_TYPE", "").lower().startswith(
+        "wayland"
+    ) or bool(os.environ.get("WAYLAND_DISPLAY"))
     if not wayland or not os.environ.get("DISPLAY"):
         return
     if _xwayland_available():
@@ -76,6 +75,9 @@ def run(argv: list[str] | None = None) -> int:
     args = list(sys.argv if argv is None else argv)
     force_mock = "--mock" in args
     args = [arg for arg in args if arg != "--mock"]
+
+    # Must run before QApplication is created: Qt reads QT_QPA_PLATFORM once.
+    _prefer_xwayland()
 
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough

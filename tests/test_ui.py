@@ -1,12 +1,37 @@
+import os
+
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QGuiApplication, QImage
 
+from src import app as app_module
 from src.core.types import MoveSuggestion
 from src.ui.calibrator import CalibrationWindow
 from src.ui.control_panel import ControlPanel
 from src.ui.overlay import OverlayWindow
 from src.utils.platform.overlay import NoopOverlayBackend
 from src.vision.geometry import BoardGeometry
+
+
+def test_prefer_xwayland_selects_xcb_on_wayland(monkeypatch):
+    monkeypatch.delenv("QT_QPA_PLATFORM", raising=False)
+    monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(app_module, "_xwayland_available", lambda: True)
+
+    app_module._prefer_xwayland()
+
+    assert os.environ["QT_QPA_PLATFORM"] == "xcb"
+
+
+def test_prefer_xwayland_keeps_native_wayland_when_probe_fails(monkeypatch):
+    monkeypatch.delenv("QT_QPA_PLATFORM", raising=False)
+    monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(app_module, "_xwayland_available", lambda: False)
+
+    app_module._prefer_xwayland()
+
+    assert "QT_QPA_PLATFORM" not in os.environ
 
 
 def test_control_panel_constructs_and_updates(qtbot):

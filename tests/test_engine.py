@@ -54,6 +54,38 @@ def test_find_engine_path_skips_windows_binary_on_posix(tmp_path, monkeypatch):
     assert stockfish_engine.find_engine_path() == linux_binary
 
 
+def test_find_engine_path_skips_linux_binary_on_windows(tmp_path, monkeypatch):
+    linux_binary = tmp_path / "stockfish-linux-x86-64-universal"
+    linux_binary.write_text("", encoding="utf-8")
+    linux_binary.chmod(0o755)
+
+    windows_binary = tmp_path / "stockfish-windows-x86-64-universal.exe"
+    windows_binary.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(stockfish_engine, "ENGINE_DIR", tmp_path)
+    monkeypatch.setattr(stockfish_engine, "_is_windows", lambda: True)
+    monkeypatch.setattr(stockfish_engine.shutil, "which", lambda _name: None)
+
+    assert stockfish_engine.find_engine_path() == windows_binary
+
+
+def test_find_engine_path_skips_windows_binary_among_release_names_on_linux(
+    tmp_path, monkeypatch
+):
+    linux_binary = tmp_path / "stockfish-linux-x86-64-universal"
+    linux_binary.write_text("", encoding="utf-8")
+    linux_binary.chmod(0o755)
+
+    windows_binary = tmp_path / "stockfish-windows-x86-64-universal.exe"
+    windows_binary.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(stockfish_engine, "ENGINE_DIR", tmp_path)
+    monkeypatch.setattr(stockfish_engine, "_is_windows", lambda: False)
+    monkeypatch.setattr(stockfish_engine.shutil, "which", lambda _name: None)
+
+    assert stockfish_engine.find_engine_path() == linux_binary
+
+
 class FakeSimpleEngine:
     def analyse(self, board, limit, multipv=1):
         moves = [chess.Move.from_uci(uci) for uci in ("e2e4", "d2d4", "g1f3")]
