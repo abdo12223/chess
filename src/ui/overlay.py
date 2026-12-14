@@ -6,10 +6,11 @@ import logging
 import math
 
 import chess
-from PySide6.QtCore import QPointF, QRectF, Qt, Slot
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Slot
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QGuiApplication,
     QPainter,
     QPen,
     QPolygonF,
@@ -31,14 +32,17 @@ class OverlayWindow(QWidget):
             parent,
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.Tool
+            | Qt.WindowType.X11BypassWindowManagerHint
             | Qt.WindowType.WindowTransparentForInput
             | Qt.WindowType.WindowDoesNotAcceptFocus
             | Qt.WindowType.NoDropShadowWindowHint,
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, False)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAutoFillBackground(False)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setWindowTitle("Chess Assistant Overlay")
 
@@ -55,13 +59,42 @@ class OverlayWindow(QWidget):
     def set_board_geometry(self, geometry: BoardGeometry) -> None:
         self._geometry = geometry
         rect = geometry.logical_rect
-        self.setGeometry(
-            round(rect.x()),
-            round(rect.y()),
-            max(1, round(rect.width())),
-            max(1, round(rect.height())),
+
+        screen = QGuiApplication.screenAt(rect.center().toPoint())
+        if screen is None:
+            screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            self.setGeometry(screen.geometry())
+        else:
+            self.setGeometry(
+                round(rect.x()),
+                round(rect.y()),
+                max(1, round(rect.width())),
+                max(1, round(rect.height())),
+            )
+        logger.info(
+            "Overlay geometry set: window=%s board=%s dpr=%s",
+            self.geometry(),
+            rect,
+            self.devicePixelRatioF(),
         )
         self.update()
+
+    def _window_origin(self) -> QPointF:
+        return QPointF(self.mapToGlobal(QPoint(0, 0)))
+
+    def _board_offset(self) -> QPointF:
+        if self._geometry is None:
+            return QPointF()
+        return self._geometry.logical_rect.topLeft() - self._window_origin()
+
+    def _board_rect(self) -> QRectF:
+        assert self._geometry is not None
+        return QRectF(self._board_offset(), self._geometry.logical_rect.size())
+
+    def _square_rect(self, square: int) -> QRectF:
+        assert self._geometry is not None
+        return self._geometry.square_rect(square).translated(self._board_offset())
 
     def set_suggestions(self, suggestions: list[MoveSuggestion]) -> None:
         self._suggestions = list(suggestions or [])
@@ -90,6 +123,11 @@ class OverlayWindow(QWidget):
     # --------------------------------------------------------------- Qt events
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        logger.info(
+            "Overlay SHOW geo=%s platform=%s",
+            self.geometry(),
+            QGuiApplication.platformName(),
+        )
         try:
             self._platform.apply(self)
             self._platform.exclude_from_capture(self)
@@ -97,38 +135,56 @@ class OverlayWindow(QWidget):
             logger.exception("Could not apply overlay platform settings")
         self.raise_()
 
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        logger.info(
+            "Overlay HIDE (was_visible_for_capture=%s, restore_allowed=%s)",
+            self._was_visible_for_capture,
+            self._capture_restore_allowed,
+        )
+
     @Slot()
     def hide_for_capture(self) -> None:
         if not self._capture_restore_allowed:
+            logger.info("hide_for_capture ignored (restore not allowed)")
             return
         if self.isVisible():
+            logger.info("hide_for_capture: hiding overlay")
             self._was_visible_for_capture = True
             self.hide()
 
     @Slot()
     def show_after_capture(self) -> None:
         if not self._capture_restore_allowed:
+            logger.info("show_after_capture ignored (restore not allowed)")
             self._was_visible_for_capture = False
             return
         if self._was_visible_for_capture:
+            logger.info("show_after_capture: restoring overlay")
             self._was_visible_for_capture = False
             self.show()
             self.raise_()
+        else:
+            logger.info("show_after_capture: nothing to restore")
 
     def set_capture_restore_allowed(self, allowed: bool) -> None:
-        """Ignore stale capture hide/show signals after the worker stops."""
         self._capture_restore_allowed = bool(allowed)
         if not allowed:
             self._was_visible_for_capture = False
 
     def cancel_capture_restore(self) -> None:
-        """Prevent a queued capture-finished signal from re-showing the overlay."""
         self._was_visible_for_capture = False
 
     # ---------------------------------------------------------------- painting
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+        painter.fillRect(self.rect(), Qt.GlobalColor.transparent)
+        painter.setCompositionMode(
+            QPainter.CompositionMode.CompositionMode_SourceOver
+        )
 
         if self._geometry is None:
             return
@@ -141,23 +197,29 @@ class OverlayWindow(QWidget):
             self._paint_suggestion(painter, suggestion, index)
 
     def _paint_test_mode(self, painter: QPainter) -> None:
-        pen = QPen(QColor("#22c55e"), 2)
-        painter.setPen(pen)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRect(self.rect().adjusted(1, 1, -1, -1))
-
         assert self._geometry is not None
+        board_rect = self._board_rect()
+        offset = self._board_offset()
         cell = self._geometry.cell_size
+
+        painter.setPen(QPen(QColor("#22c55e"), 2))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(board_rect.adjusted(1, 1, -1, -1))
+
         grid_pen = QPen(QColor(255, 255, 255, 80), 1)
         painter.setPen(grid_pen)
         for index in range(1, 8):
-            x = self._geometry.inset + index * cell
-            painter.drawLine(QPointF(x, 0), QPointF(x, self.height()))
-            y = self._geometry.inset + index * cell
-            painter.drawLine(QPointF(0, y), QPointF(self.width(), y))
+            x = offset.x() + self._geometry.inset + index * cell
+            painter.drawLine(
+                QPointF(x, board_rect.top()), QPointF(x, board_rect.bottom())
+            )
+            y = offset.y() + self._geometry.inset + index * cell
+            painter.drawLine(
+                QPointF(board_rect.left(), y), QPointF(board_rect.right(), y)
+            )
 
         square = chess.E4
-        rect = self._geometry.square_rect(square)
+        rect = self._square_rect(square)
         fill = QColor("#22c55e")
         fill.setAlpha(90)
         painter.fillRect(rect, fill)
@@ -182,8 +244,8 @@ class OverlayWindow(QWidget):
         except ValueError:
             return
 
-        from_rect = self._geometry.square_rect(from_square)
-        to_rect = self._geometry.square_rect(to_square)
+        from_rect = self._square_rect(from_square)
+        to_rect = self._square_rect(to_square)
         color = QColor(_COLORS[min(index, len(_COLORS) - 1)])
         strength = (1.0, 0.7, 0.45)[min(index, 2)]
         alpha = int(self._opacity * strength)

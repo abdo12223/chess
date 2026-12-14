@@ -10,6 +10,7 @@ env/
 *.log
 config/calibration.json
 config/app_settings.json
+config/portal_restore_token
 logs/
 .pytest_cache/
 .ruff_cache/

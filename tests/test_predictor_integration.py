@@ -43,19 +43,12 @@ class TestPredictorCheckpoint(unittest.TestCase):
             self.skipTest("the project checkpoint is not present")
 
     def test_checkpoint_predicts_64_squares(self):
-        with self.assertLogs("src.ml.predictor", level="WARNING") as logged:
-            predictor = TorchPiecePredictor.from_checkpoint(
-                self.checkpoint, device="cpu"
-            )
+        predictor = TorchPiecePredictor.from_checkpoint(self.checkpoint, device="cpu")
 
         self.assertEqual(predictor.class_names, CLASS_NAMES)
         self.assertEqual(predictor.img_size, 128)
         self.assertEqual(predictor.mean, (0.485, 0.456, 0.406))
         self.assertEqual(predictor.std, (0.229, 0.224, 0.225))
-        self.assertEqual(len(logged.output), 4)
-        self.assertTrue(
-            all("no" in message and "metadata" in message for message in logged.output)
-        )
 
         rng = np.random.default_rng(12)
         squares = [rng.integers(0, 256, (64, 64, 3), dtype=np.uint8) for _ in range(64)]
@@ -64,8 +57,35 @@ class TestPredictorCheckpoint(unittest.TestCase):
         self.assertTrue(all(pred.label in CLASS_NAMES for pred in predictions))
         self.assertTrue(all(0.0 <= pred.confidence <= 1.0 for pred in predictions))
 
-    def test_explicit_preprocessing_overrides_silence_only_their_fields(self):
-        with self.assertLogs("src.ml.predictor", level="WARNING") as logged:
+    def test_project_checkpoint_has_preprocessing_metadata(self):
+        checkpoint = torch.load(self.checkpoint, map_location="cpu", weights_only=True)
+        self.assertEqual(checkpoint.get("arch"), "resnet18")
+        self.assertEqual(checkpoint.get("img_size"), 128)
+        self.assertEqual(tuple(checkpoint.get("mean", ())), (0.485, 0.456, 0.406))
+        self.assertEqual(tuple(checkpoint.get("std", ())), (0.229, 0.224, 0.225))
+        self.assertEqual(list(checkpoint.get("classes", ())), list(CLASS_NAMES))
+
+    def test_legacy_checkpoint_without_metadata_uses_documented_defaults(self):
+        raw = torch.load(self.checkpoint, map_location="cpu", weights_only=True)
+        with tempfile.TemporaryDirectory() as directory:
+            legacy = Path(directory) / "legacy.pt"
+            torch.save(
+                {"model": raw["model"], "classes": raw["classes"]},
+                legacy,
+            )
+            with self.assertLogs("src.ml.predictor", level="WARNING") as logged:
+                predictor = TorchPiecePredictor.from_checkpoint(legacy, device="cpu")
+
+        self.assertEqual(predictor.img_size, 128)
+        self.assertEqual(predictor.mean, (0.485, 0.456, 0.406))
+        self.assertEqual(predictor.std, (0.229, 0.224, 0.225))
+        self.assertEqual(len(logged.output), 4)
+        self.assertTrue(
+            all("no" in message and "metadata" in message for message in logged.output)
+        )
+
+    def test_explicit_preprocessing_overrides_metadata_without_warnings(self):
+        with self.assertNoLogs("src.ml.predictor", level="WARNING"):
             predictor = TorchPiecePredictor.from_checkpoint(
                 self.checkpoint,
                 img_size=64,
@@ -76,8 +96,6 @@ class TestPredictorCheckpoint(unittest.TestCase):
         self.assertEqual(predictor.img_size, 64)
         self.assertEqual(predictor.mean, (0.5, 0.5, 0.5))
         self.assertEqual(predictor.std, (0.25, 0.25, 0.25))
-        self.assertEqual(len(logged.output), 1)
-        self.assertIn("'arch'", logged.output[0])
 
     def test_class_order_mismatch_is_rejected_before_model_load(self):
         with tempfile.TemporaryDirectory() as directory:

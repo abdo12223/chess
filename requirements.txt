@@ -7,6 +7,8 @@ numpy>=2.0,<3
 opencv-python>=4.10,<6
 mss>=10,<11
 Pillow>=11,<14
+# Wayland screen capture through the XDG Desktop Portal (Linux only).
+jeepney>=0.9,<1
 
 # Chess logic and UCI engine communication
 python-chess>=1.11,<2

@@ -1,4 +1,7 @@
+import os
+
 import chess
+import pytest
 
 from src.chess_logic import stockfish_engine
 from src.core.worker import MockEngine
@@ -34,6 +37,21 @@ def test_find_engine_path_accepts_release_archive_name(tmp_path, monkeypatch):
 
 def test_find_engine_path_returns_none_for_bad_explicit_path(tmp_path):
     assert stockfish_engine.find_engine_path(tmp_path / "missing") is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the Windows binary is valid there")
+def test_find_engine_path_skips_windows_binary_on_posix(tmp_path, monkeypatch):
+    windows_binary = tmp_path / "stockfish.exe"
+    windows_binary.write_text("not runnable on this platform", encoding="utf-8")
+
+    linux_binary = tmp_path / "stockfish-linux-x86-64-universal"
+    linux_binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    linux_binary.chmod(0o755)
+
+    monkeypatch.setattr(stockfish_engine, "ENGINE_DIR", tmp_path)
+    monkeypatch.setattr(stockfish_engine.shutil, "which", lambda _name: None)
+
+    assert stockfish_engine.find_engine_path() == linux_binary
 
 
 class FakeSimpleEngine:

@@ -83,6 +83,33 @@ def test_overlay_paints_suggestions(qtbot):
     assert image.pixelColor(10, 10).alpha() == 0
 
 
+def test_overlay_covers_screen_and_offsets_board_drawing(qtbot):
+    screen = QGuiApplication.primaryScreen()
+    overlay = OverlayWindow(NoopOverlayBackend())
+    qtbot.addWidget(overlay)
+
+    overlay.set_board_geometry(
+        BoardGeometry(
+            logical_rect=QRectF(100, 100, 400, 400),
+            physical_rect=(100, 100, 400, 400),
+            orientation="white",
+        )
+    )
+    overlay.set_suggestions([MoveSuggestion(1, "e2e4", "e4", 30, None, ["e2e4"], 12)])
+    overlay.show()
+
+    # Wayland may ignore a board-sized window position, so the overlay must
+    # cover the screen and paint the board at its global position.
+    assert overlay.geometry() == screen.geometry()
+    image = QImage(screen.geometry().size(), QImage.Format.Format_ARGB32)
+    image.fill(0)
+    overlay.render(image)
+
+    # e2 center is (225, 325) inside the board, plus the board origin (100, 100).
+    assert image.pixelColor(325, 425).alpha() > 0
+    assert image.pixelColor(10, 10).alpha() == 0
+
+
 def test_calibration_window_covers_the_screen(qtbot):
     screen = QGuiApplication.primaryScreen()
     window = CalibrationWindow(screen, [])
@@ -90,7 +117,10 @@ def test_calibration_window_covers_the_screen(qtbot):
 
     window.start()
 
-    assert window.isFullScreen()
+    # Wayland uses a normal frameless window (mutter paints black behind
+    # fullscreen toplevels); other platforms use fullscreen. Either way the
+    # window must cover the target screen.
+    assert window.isVisible()
     assert window.geometry() == screen.geometry()
 
 

@@ -30,7 +30,9 @@ def find_engine_path(explicit: str | Path | None = None) -> Path | None:
     )
     for name in names:
         candidate = ENGINE_DIR / name
-        if candidate.is_file():
+        if not candidate.is_file():
+            continue
+        if os.name == "nt" or os.access(candidate, os.X_OK):
             return candidate
 
     # Release archives use names such as stockfish-ubuntu-x86-64-avx2.

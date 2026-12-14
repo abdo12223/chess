@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -15,6 +17,51 @@ from src.core.controller import AppController
 from src.utils.logger import setup_logging
 
 logger = logging.getLogger(__name__)
+
+_PROBE = "from PySide6.QtWidgets import QApplication; QApplication([])"
+
+
+def _xwayland_available() -> bool:
+    """Return True when XWayland can start a Qt ``xcb`` application.
+
+    Native Wayland gives clients no control over window stacking or position,
+    so the overlay cannot stay above a browser and calibration coordinates
+    drift by the height of the top bar. XWayland is an ordinary X11 client from
+    Mutter's point of view: windows keep their requested position and
+    always-on-top works. Screen capture still goes through the portal, because
+    XWayland cannot see native Wayland windows.
+    """
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", _PROBE],
+            env={**os.environ, "QT_QPA_PLATFORM": "xcb"},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
+
+
+def _prefer_xwayland() -> None:
+    """Use XWayland windows on a Wayland desktop when no platform is forced."""
+    if not sys.platform.startswith("linux"):
+        return
+    if os.environ.get("QT_QPA_PLATFORM"):
+        return
+    wayland = (
+        os.environ.get("XDG_SESSION_TYPE", "").lower().startswith("wayland")
+        or bool(os.environ.get("WAYLAND_DISPLAY"))
+    )
+    if not wayland or not os.environ.get("DISPLAY"):
+        return
+    if _xwayland_available():
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
+        logger.info("Wayland session detected; using XWayland for window handling")
+    else:
+        logger.info("XWayland is unavailable; staying on the native Wayland backend")
 
 
 def _load_stylesheet(app: QApplication) -> None:

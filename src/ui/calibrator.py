@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from src.vision.geometry import find_monitor_for_screen, make_calibration
@@ -28,7 +28,13 @@ class CalibrationWindow(QWidget):
             parent,
             Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint,
         )
+        # A translucent full-screen window must not paint an opaque system
+        # background. This is especially important on Linux/X11 and XWayland,
+        # where a non-ARGB backing store shows up as a black screen.
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, False)
+        self.setAutoFillBackground(False)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setMouseTracking(True)
@@ -48,22 +54,40 @@ class CalibrationWindow(QWidget):
         self._error_message = ""
 
     def start(self) -> None:
-        # A Qt.Tool window is not reliably made fullscreen by every window
-        # manager, and on X11 it can stay at its default 640x480 size. Use a
-        # normal frameless window and size it to the target screen explicitly.
+        # Do not use showFullScreen() on Wayland. GNOME/mutter (>= 43.1)
+        # draws an opaque black background behind *fullscreen* Wayland
+        # toplevels, which turns this translucent calibration layer into a
+        # black screen. A normal frameless window sized to the screen keeps
+        # the ARGB transparency. X11 and Windows do not have that restriction,
+        # so fullscreen there gives exact screen coverage.
+        on_wayland = QGuiApplication.platformName().lower().startswith("wayland")
+        self.setWindowState(Qt.WindowState.WindowNoState)
         self.setGeometry(self._screen.geometry())
-        self.showFullScreen()
+        if on_wayland:
+            self.show()
+        else:
+            self.showFullScreen()
         self.raise_()
         self.activateWindow()
         self.setFocus()
+        self.update()
 
     # --------------------------------------------------------------- painting
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        # Clear any stale/opaque backing-store content first; otherwise the
+        # dim layer is composited on top of black on some Linux setups.
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+        painter.fillRect(self.rect(), Qt.GlobalColor.transparent)
+        painter.setCompositionMode(
+            QPainter.CompositionMode.CompositionMode_SourceOver
+        )
         painter.fillRect(self.rect(), QColor(0, 0, 0, 140))
 
         if self._selection is not None and self._selection.width() > 0:
+            # Cut a transparent hole so the board below stays fully visible.
             painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
             painter.fillRect(self._selection, Qt.GlobalColor.transparent)
             painter.setCompositionMode(
@@ -234,8 +258,12 @@ class CalibrationWindow(QWidget):
                 self._screen.devicePixelRatio(),
                 self._monitors,
             )
+            # Use the actual top-left of this window. On Wayland the
+            # compositor may place a normal frameless window itself, so the
+            # screen origin is not guaranteed to be the window origin.
+            origin = self.geometry().topLeft()
             calibration = make_calibration(
-                (self._screen.geometry().x(), self._screen.geometry().y()),
+                (origin.x(), origin.y()),
                 self._selection,
                 self._screen.devicePixelRatio(),
                 monitor,

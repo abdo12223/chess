@@ -20,7 +20,7 @@ Stockfish can return up to three candidate moves, which are displayed visually o
 - Background processing to keep the interface responsive.
 - Demo mode for testing the interface without a trained model or real engine.
 
-**Current implementation note:** The application currently uses a mock piece predictor. The real trained classification model has not yet been integrated into the application.
+**Current implementation note:** The application loads the trained ResNet-18 classifier from `models/best_cnn.pt` by default. Demo mode remains available with `--mock` for testing the interface without a real board or engine. The checkpoint stores its preprocessing metadata (architecture, input size, mean and standard deviation), so inference uses exactly the same transforms as training.
 
 ## Installation
 
@@ -66,7 +66,16 @@ pip install -r requirements.txt
 
 On Linux, additional system libraries may be required for Qt and screen capture.
 
-An X11 or XWayland session is recommended for more reliable screen capture and overlay behavior.
+- **X11 / XWayland:** install the usual Qt/X11 libraries. Screen capture uses `mss`.
+- **Native Wayland:** real capture goes through the XDG Desktop Portal and PipeWire. Install the portal, PipeWire and the GStreamer PipeWire plugin, for example on Fedora:
+
+  ```bash
+  sudo dnf install xdg-desktop-portal xdg-desktop-portal-gnome pipewire gstreamer1-plugins-base
+  ```
+
+  On Debian/Ubuntu the equivalents are `xdg-desktop-portal`, `xdg-desktop-portal-gnome`, `pipewire` and `gstreamer1.0-plugins-base`. The Python dependency `jeepney` is installed from `requirements.txt`.
+
+An X11 or XWayland session remains the simplest option for screen capture and overlay behavior.
 
 ## Stockfish Setup
 
@@ -108,7 +117,13 @@ source .venv/bin/activate
 python main.py
 ```
 
-For Linux systems running Wayland, you can try launching the application through XWayland:
+For Linux systems running Wayland, the application uses the XDG Desktop Portal for screenshot capture. The first time monitoring starts, your desktop shows a screen-sharing dialog. Select the monitor that contains the chessboard and allow the share so the application can analyse it:
+
+```bash
+python main.py
+```
+
+The selected monitor is remembered for the rest of the session. If you prefer XWayland, you can still force the X11 backend:
 
 ```bash
 QT_QPA_PLATFORM=xcb python main.py
@@ -136,7 +151,7 @@ Demo mode uses synthetic capture and mock predictions. It is intended for testin
 
 The control panel provides access to the application's analysis and monitoring controls.
 
-When the real classifier is integrated, the processing pipeline will identify the pieces, reconstruct the board position, and prepare it for engine analysis.
+The pipeline identifies the pieces with the trained classifier, reconstructs the board position, and prepares it for engine analysis. The control panel shows the active model and engine, for example `Model: ResNet-18 (best_cnn.pt)` and `Engine: Stockfish (...)`.
 
 ### Keyboard Shortcuts
 
@@ -184,7 +199,7 @@ Stockfish Analysis
 Move Visualization
 ```
 
-This represents the intended processing pipeline. The real piece-classification stage is not yet integrated into the application and currently uses a mock predictor.
+This is the processing pipeline used by the application. The piece-classification stage loads the trained ResNet-18 checkpoint from `models/best_cnn.pt`.
 
 ### Main Components
 
@@ -243,7 +258,7 @@ chess/
 
 The project includes a dataset of 7,173 labeled chess-square images.
 
-Each image represents an individual square from a chessboard and is resized to 64 × 64 pixels.
+Each image represents an individual square from a chessboard. Training images are resized to the classifier input size (128 × 128 pixels).
 
 The dataset contains 13 classes:
 
@@ -264,7 +279,7 @@ The dataset is used for developing and evaluating the piece-classification compo
 
 Data exploration and experimentation notebooks are available in the `Notebook/` directory.
 
-**Note:** The dataset is available, but the trained classifier has not yet been integrated into the desktop application.
+**Note:** The trained classifier is integrated into the desktop application through `models/best_cnn.pt`.
 
 ## Platform Support
 
@@ -272,26 +287,23 @@ Screen capture and overlay behavior depend on the operating system and desktop e
 
 | Platform | Screen Capture | Overlay |
 |---|---|---|
-| Windows 10 / 11 | Supported | Native click-through |
-| Linux (X11) | Supported | Platform-dependent behavior |
-| Linux (XWayland) | Supported | Depends on compositor |
-| Linux (Native Wayland) | Limited | Limited |
+| Windows 10 / 11 | Supported (`mss`) | Native click-through |
+| Linux (X11) | Supported (`mss`) | Platform-dependent behavior |
+| Linux (XWayland) | Supported (`mss`) | Depends on compositor |
+| Linux (Native Wayland) | Supported via XDG Desktop Portal + PipeWire | Screen-sized transparent overlay |
 
-For Linux users, X11 or XWayland is recommended.
+On native Wayland the desktop asks for screen-sharing permission the first time you start monitoring. Select the monitor with the board; the choice is remembered for the session. If the portal or GStreamer PipeWire plugin is unavailable, the application falls back to demo mode and explains what is missing.
 
 ## Project Status
 
 The project focuses on building a modular chess-analysis desktop application.
 
-The current implementation includes the desktop interface, board calibration workflow, screen-capture components, and chess-engine integration.
+The current implementation includes the desktop interface, board calibration workflow, screen-capture components, chess-engine integration, and the trained piece classifier.
 
-The real piece-classification model is still under development and has not yet been integrated into the application. A mock predictor is currently used in its place.
+The trained ResNet-18 checkpoint in `models/best_cnn.pt` is loaded by default and achieved 100% accuracy on the held-out test split (1,018 / 1,018 images). The checkpoint carries its preprocessing metadata so the app uses the same 128 × 128, ImageNet-normalised inputs as training.
 
 ### Planned Work
 
-- Finalize the piece-classification model architecture.
-- Complete model training and evaluation.
-- Integrate the trained model into the application.
 - Improve board reconstruction and position validation.
 - Improve side-to-move detection.
 - Improve multi-monitor and Wayland compatibility.
@@ -299,12 +311,11 @@ The real piece-classification model is still under development and has not yet b
 
 ### Known Limitations
 
-- Real piece recognition is not yet integrated.
 - The side to move must be configured manually.
 - Castling rights cannot be reliably determined from a single screenshot because they depend on previous moves.
 - En passant availability also depends on the previous move and cannot be determined from a single screenshot.
 - Accurate board processing requires the entire chessboard to be visible and correctly calibrated.
-- Screen capture and overlay behavior may vary across desktop environments.
+- Screen capture and overlay behavior may vary across desktop environments. On Wayland the user must approve the portal screen-share dialog.
 
 ## Disclaimer
 
