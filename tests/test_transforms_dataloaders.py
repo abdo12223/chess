@@ -22,7 +22,7 @@ from src.ml.transforms import (
     get_train_transforms,
     preprocess_squares,
 )
-from training.dataset import DATA_DIR, SPLITS, build_dataloaders, build_datasets
+from scripts.training.dataset import DATA_DIR, SPLITS, build_dataloaders, build_datasets
 
 
 def random_rgb(height=64, width=64, seed=0):

@@ -31,6 +31,7 @@ class BoardObservation:
     confidence: float
     error: str = ""
     board: chess.Board | None = None
+    is_my_turn: bool = True
     timestamp: float = field(default_factory=time.time)
 
 
@@ -57,6 +58,8 @@ class AnalysisResult:
     engine_ms: int = 0
     confidence: float = 0.0
     engine_name: str = ""
+    is_my_turn: bool = True
+    forced: bool = False
 
 
 @dataclass
@@ -77,3 +80,5 @@ class PipelineResult:
     split_ms: int = 0
     predict_ms: int = 0
     engine_ms: int = 0
+    is_my_turn: bool = True
+    forced: bool = False

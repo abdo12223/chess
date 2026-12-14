@@ -159,7 +159,7 @@ class ControlPanel(QWidget):
         layout.setHorizontalSpacing(8)
         layout.setVerticalSpacing(6)
 
-        layout.addWidget(QLabel("Side to move", self), 0, 0)
+        layout.addWidget(QLabel("My color", self), 0, 0)
         self.side_combo = QComboBox(self)
         self.side_combo.addItem("White", "white")
         self.side_combo.addItem("Black", "black")

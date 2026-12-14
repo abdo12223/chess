@@ -1,7 +1,7 @@
 from pathlib import Path
 
 # Project root directory
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 # Dataset directories
 DATASETS_DIR = PROJECT_ROOT / "data"

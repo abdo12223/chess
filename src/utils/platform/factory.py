@@ -6,7 +6,7 @@ import logging
 import os
 import sys
 
-from config.settings import CONFIG_DIR
+from src.config.settings import CONFIG_DIR
 from src.utils.platform.base import Platform
 from src.utils.platform.capture import MockCapture, MssCapture, NullCapture
 from src.utils.platform.overlay import (

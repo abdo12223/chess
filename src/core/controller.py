@@ -11,9 +11,10 @@ from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from config.store import AppSettings, BoardCalibration, ConfigStore
-from config.settings import ASSETS_DIR, PROJECT_ROOT
+from src.config.store import AppSettings, BoardCalibration, ConfigStore
+from src.config.settings import ASSETS_DIR, PROJECT_ROOT
 from src.chess_logic.stockfish_engine import StockfishEngine, find_engine_path
+from src.chess_logic.turn_detection import TurnTracker
 from src.core.types import AnalysisContext, AnalysisResult, BoardObservation
 from src.core.worker import AnalysisWorker, MockEngine
 from src.ml.predictor import MockPiecePredictor, TorchPiecePredictor
@@ -247,8 +248,9 @@ class AppController(QObject):
         capture_factory = MockCapture if use_mock else self._platform.capture_factory
         engine_factory, engine_label = self._make_engine_factory()
 
+        my_color = self._settings.side_to_move
         context = AnalysisContext(
-            turn=chess.WHITE if self._settings.side_to_move == "white" else chess.BLACK,
+            turn=chess.WHITE if my_color == "white" else chess.BLACK,
             orientation=self._settings.orientation,
             castling=None,
             en_passant=None,
@@ -256,6 +258,7 @@ class AppController(QObject):
             time_limit=self._settings.engine_time_limit,
             depth=self._settings.engine_depth,
         )
+        turn_tracker = TurnTracker(my_color, initial_turn=context.turn)
         hide_overlay = (
             self._platform.overlay_backend.needs_hide_during_capture and not use_mock
         )
@@ -270,6 +273,7 @@ class AppController(QObject):
             self._geometry,
             context,
             hide_overlay_during_capture=hide_overlay,
+            turn_tracker=turn_tracker,
         )
         thread = QThread(self)
         worker.moveToThread(thread)
@@ -408,6 +412,10 @@ class AppController(QObject):
 
     def _on_analysis(self, result: AnalysisResult) -> None:
         self._panel.set_analysis(result)
+        if not result.is_my_turn and not result.forced:
+            self._overlay.clear()
+            self._panel.set_state("watching", "Waiting for opponent")
+            return
         self._overlay.set_suggestions(result.suggestions)
         if result.suggestions:
             self._overlay.show()

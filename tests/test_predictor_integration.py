@@ -16,8 +16,8 @@ except ImportError:
     # These tests cover model loading and controller selection, not vision ops.
     sys.modules["cv2"] = ModuleType("cv2")
 
-from config.settings import ASSETS_DIR, PROJECT_ROOT
-from config.store import AppSettings
+from src.config.settings import ASSETS_DIR, PROJECT_ROOT
+from src.config.store import AppSettings
 from src.core.controller import make_predictor_factory, resolve_model_checkpoint
 from src.ml.labels import CLASS_NAMES, NUM_CLASSES
 from src.ml.predictor import MockPiecePredictor, TorchPiecePredictor

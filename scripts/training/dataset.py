@@ -1,12 +1,12 @@
 """Datasets and DataLoaders for the chess-square classifier.
 
-    from training.dataset import build_dataloaders
+    from scripts.training.dataset import build_dataloaders
     train_loader, val_loader, test_loader = build_dataloaders()
 
 Expected folders (the label of an image is the name of its folder):
     data/train/<class>/*.jpg    data/val/<class>/*.jpg    data/test/<class>/*.jpg
 
-Quick check from the project root:  python -m training.dataset
+Quick check from the project root:  python -m scripts.training.dataset
 """
 from collections.abc import Sequence
 from pathlib import Path
@@ -24,7 +24,7 @@ from src.ml.transforms import (
     get_train_transforms,
 )
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 SPLITS = ("train", "val", "test")
 
 

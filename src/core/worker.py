@@ -12,8 +12,9 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
-from config.store import AppSettings
+from src.config.store import AppSettings
 from src.chess_logic.board_state_builder import BoardStateBuilder
+from src.chess_logic.turn_detection import TurnTracker
 from src.core.pipeline import AnalysisPipeline
 from src.core.types import (
     AnalysisContext,
@@ -117,6 +118,7 @@ class AnalysisWorker(QObject):
         context: AnalysisContext,
         *,
         hide_overlay_during_capture: bool = False,
+        turn_tracker: TurnTracker | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -127,6 +129,7 @@ class AnalysisWorker(QObject):
         self._geometry = geometry
         self._context = context
         self._hide_overlay_during_capture = hide_overlay_during_capture
+        self._turn_tracker = turn_tracker
 
         self._timer: QTimer | None = None
         self._capture: CaptureBackend | None = None
@@ -138,6 +141,8 @@ class AnalysisWorker(QObject):
         self._first_frame = True
         self._cache: dict[str, list] = {}
         self._finished_emitted = False
+        self._force_next = False
+        self._generation = 0
 
     @Slot()
     def start(self) -> None:
@@ -178,6 +183,8 @@ class AnalysisWorker(QObject):
         self._pending_change = False
         self._first_frame = True
         self._cache.clear()
+        self._force_next = True
+        self._generation += 1
         self._schedule(0)
 
     @Slot()
@@ -185,6 +192,7 @@ class AnalysisWorker(QObject):
         if not self._running and self._finished_emitted:
             return
         self._running = False
+        self._generation += 1
         if self._timer is not None:
             self._timer.stop()
             self._timer = None
@@ -265,14 +273,27 @@ class AnalysisWorker(QObject):
     def _analyse(self, frame, capture_ms: int) -> None:
         if self._pipeline is None:
             return
+        force = self._force_next
+        self._force_next = False
+        generation = self._generation
         self.status_changed.emit("analysing", "Analysing position...")
         started = time.perf_counter()
         try:
-            result = self._pipeline.analyze(frame, self._context, cache=self._cache)
+            result = self._pipeline.analyze(
+                frame,
+                self._context,
+                cache=self._cache,
+                turn_tracker=self._turn_tracker,
+                force=force,
+            )
         except Exception as exc:
             logger.exception("Analysis failed")
             self.error_occurred.emit(str(exc))
             self.status_changed.emit("error", str(exc))
+            return
+
+        if generation != self._generation:
+            logger.info("Discarding a stale analysis result")
             return
 
         observation: BoardObservation = result.observation
@@ -292,6 +313,8 @@ class AnalysisWorker(QObject):
             engine_ms=result.engine_ms,
             confidence=observation.confidence,
             engine_name=str(getattr(self._engine, "name", "")),
+            is_my_turn=result.is_my_turn,
+            forced=result.forced,
         )
         self.analysis_ready.emit(analysis)
 
@@ -299,6 +322,10 @@ class AnalysisWorker(QObject):
             self.status_changed.emit("error", observation.error or "Invalid board")
         elif observation.error:
             self.status_changed.emit("error", observation.error)
+        elif result.forced:
+            self.status_changed.emit("watching", "Forced analysis")
+        elif not result.is_my_turn:
+            self.status_changed.emit("watching", "Waiting for opponent")
         elif not result.suggestions:
             self.status_changed.emit("watching", "No legal moves / game over")
         else:

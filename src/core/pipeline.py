@@ -10,6 +10,7 @@ import chess
 import numpy as np
 
 from src.chess_logic.board_state_builder import BoardStateBuilder, describe_status
+from src.chess_logic.turn_detection import TurnTracker
 from src.core.types import (
     AnalysisContext,
     BoardObservation,
@@ -43,6 +44,8 @@ class AnalysisPipeline:
         context: AnalysisContext,
         *,
         cache: dict[str, list[MoveSuggestion]] | None = None,
+        turn_tracker: TurnTracker | None = None,
+        force: bool = False,
     ) -> PipelineResult:
         started = time.perf_counter()
 
@@ -56,26 +59,41 @@ class AnalysisPipeline:
             )
         predict_done = time.perf_counter()
 
-        observation = self._build_observation(predictions, context)
+        observation = self._build_observation(predictions, context, turn_tracker)
         suggestions: list[MoveSuggestion] = []
         engine_done = predict_done
 
-        if observation.valid:
-            try:
-                if cache is not None and observation.fen in cache:
-                    suggestions = cache[observation.fen]
-                else:
-                    suggestions = self.engine.analyse_top_moves(
-                        observation.fen,
-                        multipv=context.multipv,
-                        time_limit=context.time_limit,
-                        depth=context.depth or None,
-                    )
-                    if cache is not None:
-                        cache[observation.fen] = suggestions
-            except Exception as exc:
-                logger.exception("Engine analysis failed")
-                observation.error = f"Engine error: {exc}"
+        if observation.valid and observation.board is not None:
+            board = self._analysis_board(observation.board, turn_tracker, force=force)
+            if board is not observation.board:
+                observation.board = board
+                observation.fen = board.fen()
+                observation.is_my_turn = (
+                    turn_tracker is not None
+                    and board.turn == turn_tracker.my_color
+                )
+
+            # Cache by piece placement only, as requested. Forced analyses that
+            # fall back to the inferred side must not poison that cache.
+            cacheable = turn_tracker is None or board.turn == turn_tracker.my_color
+            cache_key = board.board_fen()
+            analyse = force or observation.is_my_turn
+            if analyse:
+                try:
+                    if cache is not None and cacheable and cache_key in cache:
+                        suggestions = cache[cache_key]
+                    else:
+                        suggestions = self.engine.analyse_top_moves(
+                            observation.fen,
+                            multipv=context.multipv,
+                            time_limit=context.time_limit,
+                            depth=context.depth or None,
+                        )
+                        if cache is not None and cacheable:
+                            cache[cache_key] = suggestions
+                except Exception as exc:
+                    logger.exception("Engine analysis failed")
+                    observation.error = f"Engine error: {exc}"
             engine_done = time.perf_counter()
 
         return PipelineResult(
@@ -84,12 +102,41 @@ class AnalysisPipeline:
             split_ms=int((split_done - started) * 1000),
             predict_ms=int((predict_done - split_done) * 1000),
             engine_ms=int((engine_done - predict_done) * 1000),
+            is_my_turn=observation.is_my_turn,
+            forced=force,
         )
+
+    @staticmethod
+    def _analysis_board(
+        board: chess.Board,
+        turn_tracker: TurnTracker | None,
+        *,
+        force: bool,
+    ) -> chess.Board:
+        """Return the board to analyse, applying a forced my-turn override."""
+        if not force or turn_tracker is None:
+            return board
+
+        forced = board.copy()
+        forced.turn = turn_tracker.my_color
+        if forced.is_valid():
+            return forced
+
+        # Forcing my turn can make the position illegal (for example when the
+        # opponent is in check). Analyse the inferred position instead so the
+        # engine still receives a valid board.
+        logger.info(
+            "Forced analysis cannot use my turn for %s (%s); using inferred side",
+            board.fen(),
+            describe_status(forced.status()),
+        )
+        return board
 
     def _build_observation(
         self,
         predictions: Sequence[SquarePrediction],
         context: AnalysisContext,
+        turn_tracker: TurnTracker | None = None,
     ) -> BoardObservation:
         confidence = min(
             (prediction.confidence for prediction in predictions), default=0.0
@@ -112,6 +159,12 @@ class AnalysisPipeline:
                 board=None,
             )
 
+        is_my_turn = True
+        if turn_tracker is not None:
+            decision = turn_tracker.update(board.fen(), turn_hint=context.turn)
+            board.turn = decision.side_to_move
+            is_my_turn = decision.is_my_turn
+
         valid = board.is_valid()
         error = "" if valid else describe_status(board.status())
         return BoardObservation(
@@ -121,6 +174,7 @@ class AnalysisPipeline:
             confidence=confidence,
             error=error,
             board=board,
+            is_my_turn=is_my_turn,
         )
 
 

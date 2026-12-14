@@ -1,6 +1,6 @@
 import json
 
-from config.store import AppSettings, BoardCalibration, ConfigStore
+from src.config.store import AppSettings, BoardCalibration, ConfigStore
 
 
 def test_settings_round_trip(tmp_path):

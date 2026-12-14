@@ -10,7 +10,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from config.settings import LOG_DIR
+from src.config.settings import LOG_DIR
 
 _FORMAT = "%(asctime)s %(levelname)-8s %(name)s: %(message)s"
 

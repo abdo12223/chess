@@ -12,7 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication
 
-from config.store import ConfigStore
+from src.config.store import ConfigStore
 from src.core.controller import AppController
 from src.utils.logger import setup_logging
 

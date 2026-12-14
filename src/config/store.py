@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
 
-from config.settings import APP_SETTINGS_FILE, CALIBRATION_FILE, CONFIG_DIR
+from src.config.settings import APP_SETTINGS_FILE, CALIBRATION_FILE, CONFIG_DIR
 
 logger = logging.getLogger(__name__)
 

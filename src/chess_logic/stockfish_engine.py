@@ -10,7 +10,7 @@ from pathlib import Path
 import chess
 import chess.engine
 
-from config.settings import ENGINE_DIR
+from src.config.settings import ENGINE_DIR
 from src.core.types import MoveSuggestion
 
 logger = logging.getLogger(__name__)

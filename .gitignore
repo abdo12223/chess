@@ -21,3 +21,11 @@ assets/engines/*.exe
 assets/engines/stockfish*
 test.py
 /assets/engines/stockfish.exe
+
+# Root-level model weights
+models/*.pt
+models/*.pth
+models/*.onnx
+
+# Jupyter notebook checkpoints
+.ipynb_checkpoints/

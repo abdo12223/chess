@@ -19,7 +19,7 @@ from dataclasses import dataclass
 import chess
 from PySide6.QtCore import QPointF, QRectF
 
-from config.store import BoardCalibration
+from src.config.store import BoardCalibration
 
 
 def find_monitor_for_screen(
