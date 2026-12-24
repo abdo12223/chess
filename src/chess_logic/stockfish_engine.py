@@ -113,7 +113,15 @@ class StockfishEngine:
                 time=max(0.1, float(time_limit or self.time_limit))
             )
 
-        infos = self.engine.analyse(board, limit, multipv=lines)
+        try:
+            infos = self.engine.analyse(board, limit, multipv=lines)
+        except chess.engine.EngineTerminatedError:
+            logger.warning("Stockfish terminated unexpectedly; restarting engine")
+            self.stop()
+            self.start()
+            if self.engine is None:
+                raise RuntimeError("Engine restart failed")
+            infos = self.engine.analyse(board, limit, multipv=lines)
         if isinstance(infos, dict):
             infos = [infos]
 

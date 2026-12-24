@@ -1,196 +1,230 @@
-# Architecture
+# System Architecture
 
-The application is a Qt 6 desktop app built from three loosely coupled parts:
+Chess Assistant is a cross-platform Qt 6 (`PySide6`) desktop application built around a strict **Frontend / Backend separation** and an asynchronous **Vision -> ML -> Chess Logic -> Engine** processing pipeline.
 
-1. **UI** – a control panel, a calibration window and a transparent overlay.
-2. **Processing** – capture, change detection, square splitting, inference and
-   FEN construction.
-3. **Engine** – Stockfish (or a mock) asked for the top three moves.
+The design prioritizes three engineering goals:
 
-The UI never blocks on capture or engine work. A worker object owns the capture
-loop and the engine and runs in a dedicated `QThread`.
+1. **Strict layer isolation** – UI widgets never touch PyTorch, Stockfish, worker threads, or JSON storage; backend services never import `QtWidgets` or `QtGui`.
+2. **Non-blocking responsiveness** – screen capture, CNN inference, and Stockfish search run on a dedicated `QThread` so the desktop UI stays responsive at all times.
+3. **Training–inference parity** – the model definition, class ordering, and image preprocessing live in shared modules (`src/ml/`) and are verified against checkpoint metadata at load time.
 
-## Data flow
+---
+
+## 1. High-Level Layered Architecture
 
 ```text
-QTimer (worker thread)
-    │
-    ▼
-CaptureBackend.capture(physical_rect)
-    │
-    ▼
-ChangeDetector.detect_change(frame)
-    │  stable frame only
-    ▼
-BoardSplitter.split(frame)  ──►  64 × (H, W, 3) BGR squares
-    │
-    ▼
-PiecePredictor.predict(squares)  ──►  64 × SquarePrediction
-    │
-    ▼
-BoardStateBuilder.build_board(...)  ──►  chess.Board
-    │
-    ▼
-chess.Board.fen()
-    │
-    ▼
-Engine.analyse_top_moves(fen, multipv=3)  ──►  MoveSuggestion[3]
-    │
-    ▼
-AnalysisResult  ──►  ControlPanel + OverlayWindow
++-----------------------------------------------------------------------------+
+|                        ENTRY POINT (main.py / src/app.py)                   |
+|        Logging setup · XWayland preference · QApplication · Theme QSS       |
++--------------------------------------+--------------------------------------+
+                                       |
+                                       v
++-----------------------------------------------------------------------------+
+|                  COMPOSITION ROOT (src/core/controller.py)                  |
+|            Wires Frontend user intents <-> Backend state signals            |
++-------------------+-------------------------------------+-------------------+
+                    |                                     |
+        User Intents (Signals)                 State Updates (Signals)
+                    |                                     |
+                    v                                     v
++---------------------------------------+  +----------------------------------+
+|         FRONTEND (src/ui/)            |  |      BACKEND (src/core/)         |
+|  - ChessAssistantFrontend             |  |  - ChessAssistantBackend         |
+|  - ControlPanel & Widgets             |  |  - ConfigStore (JSON settings)   |
+|  - OverlayWindow (transparent HUD)    |  |  - Platform factory              |
+|  - CalibrationWindow (drag selector)  |  |  - Checkpoint & engine resolvers |
+|  - theme.qss (dark Qt stylesheet)     |  |  - QThread lifecycle manager     |
++---------------------------------------+  +----------------+-----------------+
+                                                            |
+                                                 Qt Signals | (Cross-thread)
+                                                            v
+                                           +----------------------------------+
+                                           |   WORKER THREAD (worker.py)      |
+                                           |   AnalysisWorker + QTimer        |
+                                           +----------------+-----------------+
+                                                            |
+                                                            v
+                                           +----------------------------------+
+                                           |  PROCESSING PIPELINE             |
+                                           |  (src/core/pipeline.py)          |
+                                           |  1. Capture (utils/platform/)    |
+                                           |  2. ChangeDetector (vision/)     |
+                                           |  3. BoardSplitter (vision/)      |
+                                           |  4. TorchPiecePredictor (ml/)    |
+                                           |  5. BoardStateBuilder (chess)    |
+                                           |  6. TurnTracker (chess_logic/)   |
+                                           |  7. StockfishEngine (chess)      |
+                                           +----------------------------------+
 ```
 
-A FEN-keyed cache avoids re-running the engine when the board has not changed.
+---
 
-## Coordinate systems
+## 2. Frontend / Backend Separation
 
-There are three coordinate spaces, and mixing them is the easiest way to draw
-the overlay in the wrong place:
+The architectural boundary between `src/ui/` (Frontend) and `src/core/backend.py` (Backend) is enforced by automated AST checks in `tests/test_architecture_separation.py`:
 
-| Space | Unit | Used by |
+| Layer | Location | Owns | Forbidden Dependencies |
+|---|---|---|---|
+| **Frontend** | `src/ui/` | `ChessAssistantFrontend`, `ControlPanel`, `OverlayWindow`, `CalibrationWindow`, `widgets.py`, `theme.qss` | `torch`, `torchvision`, `chess.engine`, `src.ml`, `src.chess_logic`, `src.core.backend`, `src.core.worker`, `src.core.pipeline` |
+| **Backend** | `src/core/backend.py` | `ChessAssistantBackend`, settings & calibration persistence, platform selection, model/engine factories, `QThread` + `AnalysisWorker` lifecycle | `PySide6.QtWidgets`, `PySide6.QtGui`, `src.ui` |
+| **Composition Root** | `src/core/controller.py` | `AppController` – instantiates Backend and Frontend and connects their signals | Contains no business logic or painting code |
+
+### Communication Contract
+
+- **Frontend -> Backend (User Intents):**
+  - `calibrate_requested`, `calibration_accepted(BoardCalibration)`, `calibration_cancelled`
+  - `start_requested`, `stop_requested`, `analyse_now_requested`
+  - `side_changed(str)`, `orientation_changed(str)`, `opacity_changed(int)`, `show_all_changed(bool)`, `always_on_top_changed(bool)`, `mock_changed(bool)`, `closing`
+- **Backend -> Frontend (State Events):**
+  - `state_changed(state, message)`
+  - `observation_ready(BoardObservation)`
+  - `analysis_ready(AnalysisResult)`
+  - `calibration_changed(BoardGeometry | None, preview)`
+  - `watching_changed(bool)`
+  - `settings_changed(AppSettings)`
+  - `info_changed(model_label, engine_label)`
+  - `mock_availability_changed(available, reason)`
+  - `capture_starting` / `capture_finished`
+  - `notice_requested(title, message)`, `error_occurred(message)`, `shutdown_done`
+
+---
+
+## 3. End-to-End Processing Pipeline
+
+Each monitoring cycle runs inside `AnalysisWorker` on the worker thread:
+
+```text
+Single-shot QTimer tick
+        │
+        ▼
+CaptureBackend.capture(physical_rect)        ──►  (H, W, 3) BGR board frame
+        │
+        ▼
+ChangeDetector.detect_change(frame)          ──►  ignores tiny noise (< 0.4% pixels);
+        │                                         schedules confirmation tick on change
+        ▼  (stable frame)
+BoardSplitter.split(frame)                   ──►  64 × (h, w, 3) BGR squares
+        │
+        ▼
+TorchPiecePredictor.predict(squares)         ──►  64 × SquarePrediction (ResNet-18)
+        │
+        ▼
+BoardStateBuilder.build_board(...)           ──►  chess.Board + FEN validation
+        │
+        ▼
+TurnTracker.update(fen)                      ──►  inferred side-to-move (when auto_turn=True)
+        │
+        ▼
+Position Cache lookup                        ──►  keyed by (board_fen, turn, castling)
+        │  (cache miss & my turn or forced)
+        ▼
+StockfishEngine.analyse_top_moves(multipv=3) ──►  MoveSuggestion[1..3] (auto-restarts on crash)
+        │
+        ▼
+AnalysisResult signal                        ──►  ChessAssistantFrontend (ControlPanel + OverlayWindow)
+```
+
+---
+
+## 4. Coordinate Systems & HiDPI Handling
+
+Mixing coordinate spaces causes misaligned overlays on scaled displays. The application separates three explicit spaces managed by `src/vision/geometry.py`:
+
+| Coordinate Space | Units | Used By |
 |---|---|---|
-| Physical pixels | real screen pixels | `mss` capture rectangle, `BoardCalibration` |
-| Qt logical pixels | device-independent pixels | window geometry, painting, calibration selection |
-| Board-local pixels | 0..size inside the overlay | `BoardGeometry.square_rect()` |
+| **Physical pixels** | Native display pixels | `MssCapture`, `PortalCapture`, `BoardCalibration.physical_rect` |
+| **Qt logical pixels** | Device-independent pixels (DIP) | `CalibrationWindow`, `OverlayWindow` geometry, `BoardCalibration.logical_rect` |
+| **Board-local pixels** | `0 .. board_size` relative to board top-left | `BoardGeometry.square_rect()`, `BoardGeometry.square_at()` |
 
-`BoardCalibration` stores both the logical rectangle and the physical capture
-rectangle, plus the screen name and device pixel ratio. `BoardGeometry` is the
-single source of truth for mapping a chess square to an overlay rectangle and
-back.
+- `BoardCalibration` persists both logical and physical rectangles alongside `screen_name`, `dpr`, and `orientation`.
+- `CalibrationWindow` enforces a square selection (shorter drag side wins) and delegates conversion to `ChessAssistantBackend.build_calibration()`.
+- `OverlayWindow` spans the target screen and translates board-local coordinates by `logical_rect.topLeft() - window_origin`, ensuring accurate alignment on both X11/Windows and Wayland compositors.
 
-On a high-DPI screen, Qt may report a logical size of 1920×1080 while the
-screen is physically 3840×2160. The calibration window works in logical pixels;
-`make_calibration()` multiplies by the screen's device pixel ratio to produce
-the physical capture rectangle. `find_monitor_for_screen()` matches the Qt
-screen to the `mss` monitor by physical size and, when possible, by output name.
+---
 
-The calibration selection is forced to a square because a chess board is
-square. The shorter side of the drag wins.
+## 5. Threading & Concurrency Model
 
-## Threading model
+- **Main UI Thread:** runs `QApplication`, `ChessAssistantFrontend` (`ControlPanel`, `OverlayWindow`, `CalibrationWindow`), `ChessAssistantBackend`, and `AppController`.
+- **Worker Thread (`QThread`):** owns `AnalysisWorker`, the single-shot `QTimer`, the active `CaptureBackend`, `PiecePredictor`, and `StockfishEngine`.
+- **Stale-result protection:** every `force()` or `stop()` increments `_generation`; any in-flight analysis from an older generation is discarded before emitting to the UI.
+- **Clean shutdown:** `worker.finished` connects to `QThread.quit` via `Qt.ConnectionType.DirectConnection` so the worker event loop exits promptly while the main thread waits in `stop_watching()`.
 
-- **Main thread** – `QApplication`, `ControlPanel`, `CalibrationWindow`,
-  `OverlayWindow`, and `AppController`.
-- **Worker thread** – `AnalysisWorker`, which owns the `QTimer`, the capture
-  backend, the predictor and the engine.
+---
 
-The worker communicates with the UI only through signals:
+## 6. Machine Learning & Preprocessing Parity
 
-| Signal | Purpose |
-|---|---|
-| `status_changed(state, message)` | Update the status dot and detail text |
-| `observation_ready(BoardObservation)` | Show the detected FEN and confidence |
-| `analysis_ready(AnalysisResult)` | Show suggestions and timings |
-| `error_occurred(message)` | Show a recoverable error |
-| `capture_starting()` / `capture_finished()` | Hide/show the overlay around a grab |
+All ML inference contracts live under `src/ml/`:
 
-`worker.finished` is connected to `QThread.quit` with a direct connection so
-the event loop exits even while the main thread is blocked in
-`stop_watching()`.
+- `src/ml/labels.py` – canonical 13-class ordering (`b_b`, `b_k`, `b_n`, `b_p`, `b_q`, `b_r`, `empty`, `w_B`, `w_K`, `w_N`, `w_P`, `w_Q`, `w_R`).
+- `src/ml/model.py` – `build_chess_resnet18()` shared between training and live inference.
+- `src/ml/transforms.py` – `get_train_transforms()`, `get_eval_transforms()`, and `preprocess_squares()` (handles OpenCV `BGR -> RGB` conversion and batch stacking).
+- `src/ml/predictor.py` – `TorchPiecePredictor.from_checkpoint()` loads weights safely with `weights_only=True`, verifies exact `CLASS_NAMES` ordering, and restores preprocessing metadata (`arch`, `img_size`, `mean`, `std`) directly from the checkpoint (`models/best_cnn.pt` uses 128×128 ImageNet-normalized inputs).
 
-The capture loop is a single-shot `QTimer`, not a `while` loop. Each tick
-captures one frame and schedules the next tick. A board change schedules a
-short confirmation tick; if the next frame is stable, the position is
-analysed. This prevents the engine from running on a half-finished animation.
+---
 
-## Board geometry and FEN
+## 7. Chess Logic & Engine Integration
 
-`BoardStateBuilder` receives the 64 predictions in screen reading order
-(top-left to bottom-right). The orientation decides how that order maps to
-chess squares:
+- **`BoardStateBuilder` (`src/chess_logic/board_state_builder.py`):** maps the 64 screen-order predictions into a `chess.Board` respecting orientation (`white` or `black` at bottom), infers best-effort castling rights from king/rook home squares, and validates legality via `board.is_valid()` with human-readable error descriptions.
+- **`TurnTracker` (`src/chess_logic/turn_detection.py`):** compares consecutive piece placements against legal moves to infer whether the user or the opponent just moved, avoiding redundant Stockfish queries while waiting for the opponent.
+- **`StockfishEngine` (`src/chess_logic/stockfish_engine.py`):** locates Stockfish in `assets/engines/` or on `PATH`, runs UCI `analyse(..., multipv=3)`, formats SAN/UCI/centipawn/mate scores, and automatically restarts the Stockfish process if it terminates unexpectedly.
 
-- **White at bottom** – row 0 is rank 8, column 0 is file A.
-- **Black at bottom** – row 0 is rank 1, column 0 is file H.
+---
 
-The builder creates a `chess.Board`, sets the side to move, and fills in:
+## 8. Cross-Platform Layer (`src/utils/platform/`)
 
-- **Castling rights** – inferred from kings and rooks on their home squares.
-  This is a heuristic: a screenshot cannot tell whether a piece moved and came
-  back.
-- **En passant** – optional; not inferred from the screenshot.
-- **Halfmove clock / fullmove number** – defaults, or supplied by the caller.
+`create_platform()` selects the appropriate capture and overlay backends at startup:
 
-`board.is_valid()` rejects positions with missing kings, too many pieces,
-pawns on the back rank, and similar impossible states. Invalid positions are
-shown with a human-readable reason and are not sent to the engine.
-
-## Engine
-
-`StockfishEngine` wraps `chess.engine.SimpleEngine`:
-
-- finds a binary in `assets/engines/` or on `PATH`;
-- configures `Hash` and optional `Threads`;
-- runs `analyse(..., multipv=3)`;
-- returns one `MoveSuggestion` per PV line, with SAN, UCI, score, mate score,
-  depth and the first moves of the PV.
-
-`MockEngine` returns legal moves in a fixed preference order so the UI can be
-developed without Stockfish. It never claims to be a real evaluation.
-
-The engine runs in the worker thread. If it is missing or fails to start, the
-controller falls back to `MockEngine` and labels it clearly in the panel.
-
-## Platform layer
-
-`create_platform()` chooses a capture backend and an overlay backend.
-
-| Platform | Capture | Overlay |
+| Platform / Session | Capture Backend | Overlay Strategy |
 |---|---|---|
-| Windows | `mss` | `WDA_EXCLUDEFROMCAPTURE` + native click-through styles |
-| Linux X11 / XWayland | `mss` | hidden during capture |
-| Native Wayland | unavailable (demo mode) | hidden during capture |
-| `--mock` | synthetic checkerboard | no-op |
+| **Windows 10 / 11** | `MssCapture` (`mss`) | `WindowsOverlayBackend`: native click-through (`WS_EX_LAYERED \| WS_EX_TRANSPARENT`) + `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` |
+| **Linux (X11)** | `MssCapture` (`mss`) | `X11OverlayBackend`: briefly hides overlay around capture |
+| **Linux (Wayland)** | `PortalCapture` (XDG Desktop Portal + PipeWire + GStreamer, with persistent `restore_token`) | Prefers XWayland (`xcb`) for reliable window positioning & stacking (`_prefer_xwayland()`), hides overlay during capture |
+| **Demo Mode (`--mock`)** | `MockCapture` (synthetic checkerboard) | `NoopOverlayBackend` + `MockPiecePredictor` + `MockEngine` |
 
-On Windows the overlay uses `SetWindowDisplayAffinity` with
-`WDA_EXCLUDEFROMCAPTURE`, so it is not part of the screenshot. On Linux the
-overlay is hidden for the duration of the grab. The worker emits
-`capture_starting` and waits briefly before calling `mss`; the UI thread hides
-the overlay and then shows it again after `capture_finished`.
+---
 
-The Windows helper uses pointer-sized `GetWindowLongPtrW` /
-`SetWindowLongPtrW` signatures so it is safe on 64-bit Python.
+## 9. Module Reference
 
-## UI structure
-
-| File | Responsibility |
+| Path | Responsibility |
 |---|---|
-| `src/ui/control_panel.py` | Status, FEN, confidence, top-three rows, settings |
-| `src/ui/calibrator.py` | Fullscreen drag selection, grid, orientation flip, nudging |
-| `src/ui/overlay.py` | Frameless click-through painter for squares, arrows and badges |
-| `src/ui/widgets.py` | Status dot, move row and score formatting |
+| `main.py` | Application entry point |
+| `src/app.py` | Qt bootstrap, logging initialization, XWayland preference, stylesheet loader |
+| `src/config/settings.py` | Canonical project paths (`data/`, `assets/`, `config/`, `logs/`) |
+| `src/config/store.py` | Dataclasses (`AppSettings`, `BoardCalibration`) and atomic JSON persistence (`ConfigStore`) |
+| `src/core/types.py` | Shared DTOs (`AppState`, `SquarePrediction`, `BoardObservation`, `MoveSuggestion`, `AnalysisResult`, `AnalysisContext`, `PipelineResult`) |
+| `src/core/backend.py` | UI-free backend coordinator (`ChessAssistantBackend`) and checkpoint resolver |
+| `src/core/controller.py` | Composition root (`AppController`) wiring Frontend and Backend |
+| `src/core/worker.py` | Background `AnalysisWorker` (`QThread`) and `MockEngine` |
+| `src/core/pipeline.py` | UI-agnostic `AnalysisPipeline` (`split -> predict -> FEN -> turn -> engine`) |
+| `src/ui/frontend.py` | Presentation coordinator (`ChessAssistantFrontend`) |
+| `src/ui/control_panel.py` | Main desktop control panel window |
+| `src/ui/overlay.py` | Transparent click-through suggestion overlay |
+| `src/ui/calibrator.py` | Fullscreen drag-to-select calibration window |
+| `src/ui/widgets.py` | Reusable UI widgets (`StatusDot`, `MoveRow`) and `format_score` helper |
 | `src/ui/theme.qss` | Dark Qt stylesheet |
+| `src/vision/board_splitter.py` | Splits a board frame into 64 reading-order squares with configurable inset |
+| `src/vision/change_detector.py` | Frame-diff detector with resolution-aware pixel threshold |
+| `src/vision/geometry.py` | Screen/monitor matching and `BoardGeometry` square mapping |
+| `src/ml/` | Labels, ResNet-18 builder, shared transforms, and checkpoint predictor |
+| `src/chess_logic/` | `BoardStateBuilder`, `TurnTracker`, and `StockfishEngine` |
+| `src/utils/` | Rotating file logger and platform capture/overlay backends |
+| `scripts/training/dataset.py` | Shared PyTorch `ImageFolder` datasets and `DataLoader` builders |
 
-The control panel is a normal window. The overlay is a `Qt.Tool` window with
-`WindowTransparentForInput`, `WindowDoesNotAcceptFocus` and a translucent
-background. It is positioned exactly over the calibrated board and paints in
-board-local coordinates.
+---
 
-## Extension points
+## 10. Automated Testing
 
-- **Real classifier** – implement a checkpoint loader in `src/ml/predictor.py`
-  and use `TorchPiecePredictor` in `AppController.start_watching()`. The model
-  must output logits in `CLASS_NAMES` order and accept `(N, 3, 64, 64)`.
-- **Board auto-detection** – the old OpenCV selector in
-  `src/vision/board_detector.py` is kept as a development tool. A detector
-  could replace the manual calibration step by producing a
-  `BoardCalibration`.
-- **Turn inference** – compare consecutive FENs and use move history to infer
-  the side to move automatically. The current UI sets it manually.
-- **Native Wayland capture** – implement a portal/PipeWire backend behind the
-  `CaptureBackend` protocol and return it from `create_platform()`.
-- **Packaging** – `packaging/` is reserved for PyInstaller specs and installer
-  assets.
+All automated tests live in `tests/` and run headlessly via `QT_QPA_PLATFORM=offscreen` (configured in `tests/conftest.py`):
 
-## Testing
-
-- `tests/test_geometry.py` – square mapping, DPR conversion, monitor matching.
-- `tests/test_board_splitter.py` – reading order, inset, bad input.
-- `tests/test_board_state_builder.py` – starting FEN, orientation, clocks,
-  invalid positions.
-- `tests/test_pipeline.py` – end-to-end mock pipeline and engine cache.
-- `tests/test_config_store.py` – JSON round trips and invalid-file fallback.
-- `tests/test_predictor.py`, `tests/test_engine.py` – mock implementations.
-- `tests/test_ui.py` – Qt widget construction and overlay painting.
-
-Tests set `QT_QPA_PLATFORM=offscreen` in `tests/conftest.py`, so they run on a
-headless machine.
+- `test_architecture_separation.py` – AST boundary checks enforcing Frontend/Backend isolation + score formatting tests
+- `test_geometry.py` – square coordinate mapping, HiDPI conversion, monitor matching
+- `test_board_splitter.py` – 64-square reading order, inset cropping, input validation
+- `test_board_state_builder.py` – FEN generation, board orientation, castling/clocks, invalid positions
+- `test_turn_detection.py` – legal-move turn inference and ambiguity fallback
+- `test_pipeline.py` – end-to-end pipeline execution and engine cache behavior
+- `test_predictor.py` & `test_predictor_integration.py` – mock predictor, ResNet-18 checkpoint loading, metadata parity, and model path resolution
+- `test_engine.py` – Stockfish binary discovery, MultiPV parsing, and `MockEngine`
+- `test_portal_capture.py` – Wayland portal stream parsing and error handling
+- `test_config_store.py` – atomic JSON round-trips and corrupted-file fallback
+- `test_transforms_dataloaders.py` – shared dataset splits and transform pipeline checks
+- `test_ui.py` – `ControlPanel`, `OverlayWindow`, and `CalibrationWindow` rendering and signal tests

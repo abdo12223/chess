@@ -86,8 +86,8 @@ def preprocess_squares(
 ) -> torch.Tensor:
     """Turn board squares cut with OpenCV into a batch the model can read.
 
-    OpenCV (``ScreenCapture``, ``BoardDetector.crop_board``) gives BGR arrays,
-    while the model was trained on RGB images, so the channels are reversed here.
+    Capture backends and ``BoardSplitter`` produce BGR arrays, while the model
+    was trained on RGB images, so the channels are reversed here.
     Squares may have any size; they are resized to ``IMG_SIZE``.
 
     Args:
