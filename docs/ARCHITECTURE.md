@@ -146,7 +146,7 @@ Mixing coordinate spaces causes misaligned overlays on scaled displays. The appl
 
 - **Main UI Thread:** runs `QApplication`, `ChessAssistantFrontend` (`ControlPanel`, `OverlayWindow`, `CalibrationWindow`), `ChessAssistantBackend`, and `AppController`.
 - **Worker Thread (`QThread`):** owns `AnalysisWorker`, the single-shot `QTimer`, the active `CaptureBackend`, `PiecePredictor`, and `StockfishEngine`.
-- **Stale-result protection:** every `force()` or `stop()` increments `_generation`; any in-flight analysis from an older generation is discarded before emitting to the UI.
+- **Generation check:** `AnalysisWorker.force()` and `stop()` increment `_generation`. `_analyse()` checks it before emitting results. These slots run on the worker event loop, so queued requests may wait for synchronous analysis to finish.
 - **Clean shutdown:** `worker.finished` connects to `QThread.quit` via `Qt.ConnectionType.DirectConnection` so the worker event loop exits promptly while the main thread waits in `stop_watching()`.
 
 ---
@@ -159,6 +159,10 @@ All ML inference contracts live under `src/ml/`:
 - `src/ml/model.py` – `build_chess_resnet18()` shared between training and live inference.
 - `src/ml/transforms.py` – `get_train_transforms()`, `get_eval_transforms()`, and `preprocess_squares()` (handles OpenCV `BGR -> RGB` conversion and batch stacking).
 - `src/ml/predictor.py` – `TorchPiecePredictor.from_checkpoint()` loads weights safely with `weights_only=True`, verifies exact `CLASS_NAMES` ordering, and restores preprocessing metadata (`arch`, `img_size`, `mean`, `std`) directly from the checkpoint (`models/best_cnn.pt` uses 128×128 ImageNet-normalized inputs).
+
+`src/core/backend.py::resolve_model_checkpoint()` checks the configured `model_path` first, then `assets/models/best_cnn.pt` and `models/best_cnn.pt`. With no default file it returns `None`, allowing the mock predictor factory. A configured path is returned even if missing.
+
+`Notebook/train_scrath.ipynb` is an experimental 64×64 custom `ChessCNN` study. Its `chess_cnn_scratch` checkpoint is not supported by the current loader. `Notebook/model_training.ipynb` records 100% test accuracy for ResNet-18, which does not measure live-screen accuracy. `scripts/training/dataset.py` provides shared dataset and loader builders; the augmentation comparison is in `Notebook/augmentation_ablation.ipynb`.
 
 ---
 
@@ -173,6 +177,8 @@ All ML inference contracts live under `src/ml/`:
 ## 8. Cross-Platform Layer (`src/utils/platform/`)
 
 `create_platform()` selects the appropriate capture and overlay backends at startup:
+
+On Linux, `src/app.py::run()` clears a `cv2` Qt plugin path and calls `_prefer_xwayland()` before creating `QApplication`. Qt imports occur at module import time. The preference respects an explicit `QT_QPA_PLATFORM` and selects `xcb` only after a successful probe. `session_is_wayland()` also checks desktop session variables, so an `xcb` window on a Wayland desktop can still use portal capture.
 
 | Platform / Session | Capture Backend | Overlay Strategy |
 |---|---|---|

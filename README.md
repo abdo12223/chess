@@ -25,10 +25,10 @@ Most chess analysis tools either require manually re-entering positions move by 
 ## Key Features
 
 - **Interactive Board Calibration (`Ctrl + R`)** – drag a square over any chessboard, flip orientation (`F`), and nudge pixel-by-pixel with arrow keys.
-- **Trained ResNet-18 Classifier** – loads `models/best_cnn.pt` with embedded preprocessing metadata (`arch`, `img_size=128`, ImageNet `mean`/`std`, and `classes`) for guaranteed training–inference parity.
+- **Trained ResNet-18 Classifier** – loads `models/best_cnn.pt` by default with its preprocessing metadata (`arch`, `img_size=128`, ImageNet `mean`/`std`, and `classes`).
 - **Stockfish Top-3 MultiPV Analysis** – displays ranked moves, SAN notation, centipawn/mate evaluations, search depth, and principal variation tooltips, with automatic engine restart on unexpected termination.
 - **Transparent Click-Through Overlay** – draws color-coded arrows, highlights, and rank badges directly on the board with adjustable opacity.
-- **Automatic Turn Detection & Caching** – avoids redundant Stockfish evaluations when waiting for the opponent or revisiting identical positions.
+- **Automatic Turn Detection & Caching** – with `auto_turn` enabled, `TurnTracker` compares placements against legal moves using the configured **My color**. The UI shows **Waiting for opponent** when appropriate. Ambiguous changes fall back to the user's turn.
 - **Clean Frontend / Backend Separation** – presentation (`src/ui/`) and backend services (`src/core/backend.py`) are strictly decoupled and communicate exclusively through typed signals.
 - **Offline Demo Mode (`--mock`)** – test the full UI and workflow without a screen, trained checkpoint, or Stockfish binary.
 
@@ -119,7 +119,9 @@ pip install -r requirements.txt
      sudo dnf install xdg-desktop-portal xdg-desktop-portal-gnome pipewire gstreamer1-plugins-base pipewire-gstreamer gstreamer1-plugins-good
      ```
 
-   > On **X11**, screen capture works directly through `mss` with no portal setup needed. On **Wayland**, the desktop asks once for monitor-sharing permission and remembers it via a restore token.
+   > On **X11**, capture uses `mss`. On **Wayland**, capture uses the desktop portal and PipeWire when available. A restore token can be reused when supported by the desktop.
+
+   On Linux, `src/app.py` prefers XWayland (`xcb`) on Wayland sessions when the probe succeeds. It clears OpenCV's `cv2` Qt plugin path before creating the application. For X11 troubleshooting, check `DISPLAY` and the Qt platform setting. `QT_QPA_PLATFORM=xcb python main.py` explicitly selects X11/XWayland when available.
 
 ---
 
@@ -215,7 +217,7 @@ chess/
 │       └── dataset.py          # Shared PyTorch datasets & DataLoader builders
 ├── src/
 │   ├── app.py                  # Qt bootstrap, logging, XWayland preference
-│   ├── config/                 # Settings paths & atomic JSON ConfigStore
+│   ├── config/                 # Settings definitions and JSON persistence
 │   ├── core/
 │   │   ├── backend.py          # UI-independent backend service
 │   │   ├── controller.py       # Thin Frontend <-> Backend composition root
@@ -266,7 +268,8 @@ The piece classifier is trained on **7,173 labeled chess-square images** across 
 | Testing | 1,018 |
 | **Total** | **7,173** |
 
-- **Default Model:** Fine-tuned **ResNet-18** (`models/best_cnn.pt`) using 128×128 ImageNet-normalized RGB inputs, achieving **100% accuracy (1,018 / 1,018)** on the held-out test split.
+- **Default model:** **ResNet-18** (`models/best_cnn.pt`) uses 128×128 ImageNet-normalized RGB inputs. `Notebook/model_training.ipynb` records **100% test accuracy** on the 1,018-image test split. Live-screen accuracy has not been established by that result.
+- **Scratch experiment:** `Notebook/train_scrath.ipynb` trains a custom `ChessCNN` at 64×64 and records 98.13% test accuracy. Its `chess_cnn_scratch.pt` architecture is not supported by the default application loader.
 - **Experiments & Analysis:** Full EDA, data-integrity verification, class-imbalance handling, augmentation ablation, and training notebooks are available in `Notebook/`.
 - **Training Dependencies:** To run the notebooks or retrain models, install:
   ```bash
