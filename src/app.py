@@ -63,6 +63,13 @@ def _prefer_xwayland() -> None:
         logger.info("XWayland is unavailable; staying on the native Wayland backend")
 
 
+def _clear_opencv_qt_plugin_path() -> None:
+    """Remove OpenCV's bundled Qt plugin path so PySide6 loads its own Qt 6 plugins."""
+    plugin_path = os.environ.get("QT_QPA_PLATFORM_PLUGIN_PATH", "")
+    if "cv2" in plugin_path:
+        os.environ.pop("QT_QPA_PLATFORM_PLUGIN_PATH", None)
+
+
 def _load_stylesheet(app: QApplication) -> None:
     stylesheet = Path(__file__).resolve().parent / "ui" / "theme.qss"
     try:
@@ -76,6 +83,8 @@ def run(argv: list[str] | None = None) -> int:
     force_mock = "--mock" in args
     args = [arg for arg in args if arg != "--mock"]
 
+    setup_logging()
+    _clear_opencv_qt_plugin_path()
     # Must run before QApplication is created: Qt reads QT_QPA_PLATFORM once.
     _prefer_xwayland()
 
@@ -87,7 +96,6 @@ def run(argv: list[str] | None = None) -> int:
     app.setApplicationDisplayName("Chess Assistant")
     app.setOrganizationName("ChessAssistant")
 
-    setup_logging()
     _load_stylesheet(app)
 
     store = ConfigStore()

@@ -1,4 +1,4 @@
-"""Small reusable widgets for the control panel."""
+"""Small reusable UI widgets used inside ControlPanel."""
 
 from __future__ import annotations
 
@@ -13,7 +13,20 @@ from src.core.types import MoveSuggestion
 _RANK_COLORS = ("#22c55e", "#3b82f6", "#f59e0b")
 
 
+def format_score(suggestion: MoveSuggestion | None) -> str:
+    """Turn a Stockfish score (centipawns or mate) into short display text."""
+    if suggestion is None:
+        return "—"
+    if suggestion.mate is not None:
+        return f"M{suggestion.mate}" if suggestion.mate > 0 else f"-M{abs(suggestion.mate)}"
+    if suggestion.score_cp is not None:
+        return f"{suggestion.score_cp / 100.0:+.2f}"
+    return "—"
+
+
 class StatusDot(QWidget):
+    """Colored circle showing the current app status (idle, watching, error...)."""
+
     COLORS: ClassVar[dict[str, str]] = {
         "idle": "#6b7280",
         "watching": "#22c55e",
@@ -39,21 +52,9 @@ class StatusDot(QWidget):
         painter.drawEllipse(self.rect())
 
 
-def format_score(suggestion: MoveSuggestion | None) -> str:
-    if suggestion is None:
-        return "—"
-    if suggestion.mate is not None:
-        return (
-            f"M{suggestion.mate}"
-            if suggestion.mate > 0
-            else f"-M{abs(suggestion.mate)}"
-        )
-    if suggestion.score_cp is not None:
-        return f"{suggestion.score_cp / 100.0:+.2f}"
-    return "—"
-
-
 class MoveRow(QFrame):
+    """One row in the 'Top moves' list: [rank badge] [move] ... [score] [depth]."""
+
     def __init__(self, rank: int, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("moveRow")
@@ -78,15 +79,11 @@ class MoveRow(QFrame):
 
         self.score_label = QLabel("—", self)
         self.score_label.setObjectName("moveScore")
-        self.score_label.setAlignment(
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        )
+        self.score_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         self.detail_label = QLabel("", self)
         self.detail_label.setObjectName("muted")
-        self.detail_label.setAlignment(
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        )
+        self.detail_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         layout.addWidget(self.rank_label)
         layout.addWidget(self.move_label)
@@ -99,12 +96,13 @@ class MoveRow(QFrame):
             self.move_label.setText("—")
             self.score_label.setText("—")
             self.detail_label.setText("")
+            self.setToolTip("")
             return
+
+        score_text = format_score(suggestion)
         self.move_label.setText(suggestion.san or suggestion.uci)
-        self.score_label.setText(format_score(suggestion))
+        self.score_label.setText(score_text)
         self.detail_label.setText(f"d{suggestion.depth}" if suggestion.depth else "")
         self.setToolTip(
-            f"{suggestion.uci}\n"
-            f"score: {format_score(suggestion)}\n"
-            f"PV: {' '.join(suggestion.pv[:8])}"
+            f"{suggestion.uci}\nscore: {score_text}\nPV: {' '.join(suggestion.pv[:8])}"
         )

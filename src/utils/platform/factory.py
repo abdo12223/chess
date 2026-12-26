@@ -98,6 +98,9 @@ def create_platform(
                         "the desktop asks for screen-sharing permission."
                     ),
                 )
+            logger.warning(
+                "Wayland session detected, but PortalCapture is unavailable; falling back to demo mode"
+            )
             return Platform(
                 name="wayland",
                 capture_factory=lambda: NullCapture(
@@ -112,6 +115,7 @@ def create_platform(
                     "Install GStreamer + jeepney or use an X11 session."
                 ),
             )
+        logger.info("X11 session detected; using mss capture")
         return Platform(
             name="x11",
             capture_factory=MssCapture,

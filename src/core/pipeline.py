@@ -73,10 +73,13 @@ class AnalysisPipeline:
                     and board.turn == turn_tracker.my_color
                 )
 
-            # Cache by piece placement only, as requested. Forced analyses that
-            # fall back to the inferred side must not poison that cache.
+            # Cache by piece placement, side to move, and castling rights so
+            # identical piece layouts with different turns or castling states
+            # never collide. Forced analyses that fall back to the inferred side
+            # must not poison the cache.
             cacheable = turn_tracker is None or board.turn == turn_tracker.my_color
-            cache_key = board.board_fen()
+            turn_token = "w" if board.turn == chess.WHITE else "b"
+            cache_key = f"{board.board_fen()} {turn_token} {board.castling_xfen()}"
             analyse = force or observation.is_my_turn
             if analyse:
                 try:

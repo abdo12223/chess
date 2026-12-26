@@ -1,8 +1,8 @@
 """Screen capture backends.
 
 ``MssCapture`` is used on Windows and X11. ``MockCapture`` lets the whole UI
-and pipeline run without a real screen, which is required on Wayland where
-native screen capture is not available through mss.
+and pipeline run without a real screen for demo mode and automated tests.
+Native Wayland capture is implemented separately in ``portal_capture.py``.
 """
 
 from __future__ import annotations

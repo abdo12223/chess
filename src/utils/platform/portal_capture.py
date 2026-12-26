@@ -113,10 +113,12 @@ class PortalCapture:
         if not sys.platform.startswith("linux"):
             return False
         if shutil.which("gst-launch-1.0") is None:
+            logger.warning("PortalCapture unavailable: gst-launch-1.0 not found on PATH")
             return False
         try:
             import jeepney  # noqa: F401
-        except Exception:
+        except Exception as exc:
+            logger.warning("PortalCapture unavailable: jeepney import failed (%s)", exc)
             return False
         if not cls._gst_checked:
             cls._gst_checked = True
@@ -127,11 +129,21 @@ class PortalCapture:
                         [inspector, "pipewiresrc"],
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
-                        timeout=3,
+                        timeout=15,
                         check=False,
                     )
                     cls._gst_available = result.returncode == 0
-                except (OSError, subprocess.SubprocessError):
+                    if not cls._gst_available:
+                        logger.warning(
+                            "PortalCapture unavailable: GStreamer pipewiresrc plugin not found"
+                        )
+                except subprocess.TimeoutExpired:
+                    logger.warning(
+                        "gst-inspect-1.0 timed out; assuming pipewiresrc is available"
+                    )
+                    cls._gst_available = True
+                except (OSError, subprocess.SubprocessError) as exc:
+                    logger.warning("PortalCapture unavailable: gst-inspect-1.0 failed (%s)", exc)
                     cls._gst_available = False
             else:
                 # No inspector; let gst-launch report a missing plugin later.
