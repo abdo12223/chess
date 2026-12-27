@@ -270,6 +270,7 @@ The piece classifier is trained on **7,173 labeled chess-square images** across 
 
 - **Default model:** **ResNet-18** (`models/best_cnn.pt`) uses 128×128 ImageNet-normalized RGB inputs. `Notebook/model_training.ipynb` records **100% test accuracy** on the 1,018-image test split. Live-screen accuracy has not been established by that result.
 - **Scratch experiment:** `Notebook/train_scrath.ipynb` trains a custom `ChessCNN` at 64×64 and records 98.13% test accuracy. Its `chess_cnn_scratch.pt` architecture is not supported by the default application loader.
+- **Model comparison:** See **[docs/MODEL_COMPARISON.md](docs/MODEL_COMPARISON.md)** for the side-by-side comparison of MobileNetV1, ChessCNN, and ResNet-18 (accuracy metrics, parameters, MACs/FLOPs, checkpoint size, and CPU latency).
 - **Experiments & Analysis:** Full EDA, data-integrity verification, class-imbalance handling, augmentation ablation, and training notebooks are available in `Notebook/`.
 - **Training Dependencies:** To run the notebooks or retrain models, install:
   ```bash
